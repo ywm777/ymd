@@ -25,5 +25,5 @@ Thumbs.db
 *.log
 
 # 本地设计稿 / 源图标（不入库）
-preview/
-应用图标.png
+/preview/
+/应用图标.png
