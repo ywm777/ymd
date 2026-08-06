@@ -15,8 +15,9 @@ const largeRenderer = new MarkdownIt({
   breaks: true,
 })
 
-export const LARGE_MARKDOWN_CHARS = 24_000
-export const HUGE_MARKDOWN_CHARS = 80_000
+/** 超过该长度启用大文档虚拟预览（只渲染可视块） */
+export const LARGE_MARKDOWN_CHARS = 16_000
+export const HUGE_MARKDOWN_CHARS = 64_000
 
 function pickRenderer(markdown: string) {
   return markdown.length >= LARGE_MARKDOWN_CHARS ? largeRenderer : renderer

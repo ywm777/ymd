@@ -291,11 +291,13 @@ export function createDocumentSession(
     markdown = value
     doc.text = value
     dom.editor.value = value
+    // 大文档：预览走虚拟窗口（controller 内处理）；大纲延后，避免打开时双倍全量扫描
     deps.renderPreview(value, { immediate: true })
-    updateCount({ immediate: true })
+    updateCount({ immediate: value.length < 20_000 })
     if (currentFile) deps.markDiskSaveBaseline(currentFile, value)
     deps.schedulePersist()
-    deps.refreshOutline()
+    if (value.length >= 16_000) deps.scheduleOutlineRefresh()
+    else deps.refreshOutline()
     if (!dom.findReplaceBar.hidden) deps.refreshFindMatches({ keepIndex: false })
     deps.emitDocumentChanged?.({ text: value, immediate: true })
   }

@@ -1035,16 +1035,28 @@ body.is-reordering-projects * {
   font-size: calc(16px * var(--content-scale));
   line-height: 1.7;
 }
-/* 大文档模式：降低重绘压力（由 preview controller 切换 class） */
+/* 大文档虚拟预览：上下 spacer + 中间可视窗口 */
 #preview.is-large-doc {
-  /* 跳过昂贵的字体特性与抗锯齿波动，滚动更稳 */
   text-rendering: optimizeSpeed;
   font-kerning: none;
 }
-#preview.is-large-doc .code-block,
-#preview.is-large-doc pre {
-  /* 大文档代码块限制最大高度，内部再滚，避免超长 pre 拖垮整页滚动 */
-  max-height: min(70vh, 720px);
+#preview .preview-virtual-spacer {
+  width: 100%;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+#preview .preview-virtual-window {
+  min-height: 1px;
+}
+#preview .preview-large-hint {
+  margin: 12px 0;
+  color: var(--text-soft, #78716c);
+  font-size: 0.95em;
+}
+#preview.is-large-doc .code-block pre,
+#preview.is-large-doc > .preview-virtual-window pre {
+  /* 超长代码块内部滚动，避免单块撑爆窗口 */
+  max-height: min(60vh, 560px);
 }
 #preview h1, #preview h2, #preview h3 { color: var(--preview-text); line-height: 1.3; }
 #preview img { max-width: 100%; height: auto; }

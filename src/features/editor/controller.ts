@@ -115,7 +115,8 @@ export function createEditorController(
     deps.setMarkdownState(next)
     dom.editor.focus()
     dom.editor.setSelectionRange(start, end)
-    deps.renderOnly({ immediate: true })
+    // 大文档工具栏编辑也走防抖预览，避免每次插入都同步重切整篇
+    deps.renderOnly({ immediate: next.length < 16_000 })
   }
 
   function wrapSelection(wrapper: string) {
