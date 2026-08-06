@@ -1,6 +1,6 @@
 [package]
 name = "markflow"
-version = "1.0.0",
+version = "1.0.0"
 description = "MarkFlow 文档转换工作台"
 authors = ["MarkFlow"]
 edition = "2021"
