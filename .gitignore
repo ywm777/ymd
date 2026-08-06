@@ -1,0 +1,29 @@
+# 依赖
+node_modules/
+
+# 前端构建产物
+dist/
+
+# Rust / Tauri 构建产物
+src-tauri/target/
+src-tauri/gen/
+
+# 打包出的二进制 / 压缩包（体积大，不入库，由构建生成）
+*.exe
+MarkFlow.exe
+MarkFlow-rebuild-source.zip
+ExchangeMD-rebuild-source.zip
+output/
+.playwright-cli/
+
+# 本地环境与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.zcode/
+*.log
+
+# 本地设计稿 / 源图标（不入库）
+preview/
+应用图标.png

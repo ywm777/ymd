@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/app-icon.png?v=20260806m" />
+    <link rel="apple-touch-icon" href="/app-icon.png?v=20260806m" />
+    <title>MarkFlow 文档转换工作台</title>
+  </head>
+  <body>
+    <div id="custom-background" class="custom-background" aria-hidden="true">
+      <img id="background-image" alt="" />
+      <video id="background-video" muted loop autoplay playsinline></video>
+    </div>
+    <!-- 毛玻璃放在固定层，避免挂在 #app 上导致长内容滚动发糊 -->
+    <div id="app-glass" class="app-glass" aria-hidden="true"></div>
+
+    <div id="app">
+      <header id="window-titlebar" class="window-titlebar" aria-label="应用窗口标题栏">
+        <div class="window-drag-region" data-tauri-drag-region>
+          <span id="window-document-title" class="window-document-title is-empty" data-no-window-drag></span>
+          <input id="window-document-title-input" class="window-document-title-input" type="text" maxlength="120" aria-label="编辑文档名称" data-no-window-drag hidden />
+        </div>
+        <div class="topbar" data-tauri-drag-region>
+        <nav class="actions" aria-label="文件与转换操作">
+          <button id="file-tree-toggle-btn" class="file-tree-toggle-btn" type="button" aria-controls="file-tree-panel" aria-expanded="true" title="收起文件树">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM9 4v16M12 9h5M12 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="file-wrap">
+            <button id="file-btn" title="文件" aria-haspopup="menu" aria-expanded="false">
+              文件
+              <svg class="menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="file-menu" class="file-menu" role="menu" aria-label="文件">
+              <button data-file="new-file" role="menuitem">新建文件</button>
+              <button data-file="new-folder" role="menuitem">新建文件夹</button>
+              <button data-file="new-window" role="menuitem">新建窗口</button>
+              <div class="menu-separator" role="separator"></div>
+              <button data-file="open-md" role="menuitem">打开文件</button>
+              <button data-file="open-folder" role="menuitem">关联项目</button>
+              <div class="recent-files-wrap">
+                <button id="recent-files-btn" type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false">
+                  项目列表
+                  <svg class="menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 7 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div id="recent-files-list" class="recent-files-list" role="menu" aria-label="已关联项目" hidden></div>
+              </div>
+              <div class="menu-separator" role="separator"></div>
+              <button data-file="save-md" role="menuitem">保存</button>
+              <button data-file="save-as" role="menuitem">另存为</button>
+            </div>
+          </div>
+          <div class="conversion-wrap">
+            <button id="conversion-btn" title="文档转换" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10M7 12h10M7 17h6M17 14l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              转换
+              <svg class="menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="conversion-menu" class="conversion-menu" role="menu" aria-label="文档转换">
+              <button data-file="docx-to-md" data-convert role="menuitem" title="把 Word 文档转成 Markdown">Word 转 MD</button>
+              <button data-file="xlsx-to-md" data-convert role="menuitem" title="把 Excel 表格转成 Markdown">Excel 转 MD</button>
+              <button data-file="md-to-docx" data-convert role="menuitem" title="选择 md 文件并导出为 Word">MD 转 Word</button>
+              <button data-file="export-html" data-convert role="menuitem" title="选择 md 文件并导出为 HTML">导出 HTML</button>
+            </div>
+          </div>
+        </nav>
+
+      <section class="toolbar" role="toolbar" aria-label="输入区域显示">
+        <span class="toolbar-spacer" aria-hidden="true" data-tauri-drag-region></span>
+        <button id="editor-toggle-btn" aria-controls="editor-panel" aria-expanded="true" title="隐藏输入区">
+          <svg class="editor-hide-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 3v18M16 9l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg class="editor-show-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 3v18M13 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="editor-toggle-label">隐藏输入区</span>
+        </button>
+          </section>
+        <div class="settings-wrap">
+          <button id="settings-btn" class="settings-btn icon-only" title="设置" aria-label="设置" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <div id="settings-menu" class="settings-menu" role="menu" aria-label="系统设置">
+            <button id="appearance-settings-btn" role="menuitem">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.6 1.6 0 0 0 0-3.2h-1a1.4 1.4 0 0 1 0-2.8H14a7 7 0 0 0 0-14h-2zm-4 7.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" fill="currentColor"/></svg>
+              外观设置
+            </button>
+            <div class="menu-separator" role="separator"></div>
+            <button role="menuitem" data-setting="open-with">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7M17 14l4 3-4 3v-6z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              启用 Markdown 打开方式与新建菜单
+            </button>
+            <button role="menuitem" data-setting="default-app">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 8-14 8V4z" fill="currentColor"/></svg>
+              设为默认 Markdown 程序
+            </button>
+            <p class="menu-hint">注册到本机用户账户，无需管理员权限；设置默认需在弹出的系统页面确认。</p>
+          </div>
+        </div>
+        </div>
+        <div class="window-controls" aria-label="窗口控制">
+          <button type="button" class="window-control" data-window-action="minimize" aria-label="最小化窗口" title="最小化">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10" /></svg>
+          </button>
+          <button id="window-maximize-btn" type="button" class="window-control" data-window-action="maximize" aria-label="最大化窗口" title="最大化">
+            <svg class="window-maximize-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="0.8" /></svg>
+            <svg class="window-restore-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z" /></svg>
+          </button>
+          <button type="button" class="window-control window-close" data-window-action="close" aria-label="关闭窗口" title="关闭">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="workspace" id="workspace">
+        <aside class="file-tree-panel" id="file-tree-panel">
+          <div class="file-tree-header">
+            <div class="file-tree-title-wrap">
+              <span id="workspace-label" title="本地关联项目">项目</span>
+              <span id="workspace-path" class="file-tree-path" hidden></span>
+            </div>
+            <div class="file-tree-header-actions">
+              <button type="button" class="file-tree-open-btn" id="file-tree-open-btn" title="关联本地文件夹">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span>关联</span>
+              </button>
+            </div>
+          </div>
+          <div id="file-tree" class="file-tree" role="tree" aria-label="项目列表"></div>
+        </aside>
+        <div class="file-tree-splitter" id="file-tree-splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整文件树宽度" tabindex="0"></div>
+        <article class="panel editor-panel" id="editor-panel" aria-label="输入区域">
+          <div class="panel-header" role="toolbar" aria-label="输入区快捷操作">
+            <div class="pane-header-leading">
+              <button type="button" class="pane-action-btn pane-clear-btn" data-quick-action="clear-editor" title="清空输入内容（可按 Ctrl+Z 撤销）">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>清空</span>
+              </button>
+              <span id="source-type-badge" class="source-type-badge" hidden>Word</span>
+            </div>
+            <div class="editor-format-toolbar" role="toolbar" aria-label="输入文本格式">
+              <div class="editor-format-group" role="group" aria-label="标题格式">
+                <button type="button" data-action="h1" aria-label="一级标题" title="一级标题">H1</button>
+                <button type="button" data-action="h2" aria-label="二级标题" title="二级标题">H2</button>
+              </div>
+              <div class="editor-format-group" role="group" aria-label="文字样式">
+                <button type="button" data-action="bold" aria-label="加粗" title="加粗"><strong>B</strong></button>
+                <button type="button" data-action="italic" aria-label="斜体 (Ctrl+I)" title="斜体 (Ctrl+I)"><em>I</em></button>
+              </div>
+              <div class="editor-format-group editor-format-insert-group" role="group" aria-label="内容格式">
+                <button type="button" data-action="list" aria-label="无序列表" title="无序列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                <button type="button" data-action="quote" aria-label="引用" title="引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3M20 7h-3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button type="button" data-action="table" aria-label="插入表格" title="插入表格"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button type="button" data-action="code" aria-label="代码块" title="代码块"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <button type="button" data-action="link" aria-label="插入链接" title="插入链接"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              </div>
+            </div>
+            <div class="pane-action-group" role="group" aria-label="输入操作">
+              <button type="button" class="pane-action-btn pane-primary-btn" id="convert-to-md-btn" hidden title="将当前文档转为可编辑 Markdown">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4zm11.5-13.5 4 4M14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>转 MD</span>
+              </button>
+              <button type="button" class="pane-action-btn" id="outline-toggle-btn" aria-controls="outline-panel" aria-expanded="false" title="显示大纲 (Ctrl+Shift+O)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span>大纲</span>
+              </button>
+              <button type="button" class="pane-action-btn" id="find-open-btn" aria-controls="find-replace-bar" aria-expanded="false" title="查找 (Ctrl+F)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm10 2-5.2-5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span>查找</span>
+              </button>
+              <button type="button" class="pane-action-btn" data-quick-action="paste-editor" title="粘贴到当前光标位置">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 4h6v3H9zM8 6H6v14h12V6h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>粘贴</span>
+              </button>
+            </div>
+          </div>
+          <div class="editor-stack">
+            <div id="find-replace-bar" class="find-replace-bar" hidden>
+              <div class="find-replace-row">
+                <label class="find-replace-field">
+                  <span class="find-replace-label">查找</span>
+                  <input id="find-input" type="search" autocomplete="off" spellcheck="false" placeholder="查找内容" aria-label="查找内容" />
+                </label>
+                <span id="find-count" class="find-count" aria-live="polite">0/0</span>
+                <div class="find-replace-actions">
+                  <button type="button" id="find-prev-btn" class="find-icon-btn" title="上一个 (Shift+Enter)" aria-label="上一个匹配">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                  <button type="button" id="find-next-btn" class="find-icon-btn" title="下一个 (Enter)" aria-label="下一个匹配">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                  <button type="button" id="find-case-btn" class="find-toggle-btn" aria-pressed="false" title="区分大小写" aria-label="区分大小写">Aa</button>
+                  <button type="button" id="find-regex-btn" class="find-toggle-btn" aria-pressed="false" title="使用正则表达式" aria-label="使用正则表达式">.*</button>
+                  <button type="button" id="find-replace-toggle-btn" class="find-toggle-btn" aria-pressed="false" title="展开替换" aria-label="展开替换">替换</button>
+                  <button type="button" id="find-close-btn" class="find-icon-btn" title="关闭 (Esc)" aria-label="关闭查找">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div id="replace-row" class="find-replace-row replace-row" hidden>
+                <label class="find-replace-field">
+                  <span class="find-replace-label">替换</span>
+                  <input id="replace-input" type="text" autocomplete="off" spellcheck="false" placeholder="替换为" aria-label="替换为" />
+                </label>
+                <div class="find-replace-actions">
+                  <button type="button" id="replace-one-btn" class="find-text-btn" title="替换当前 (Ctrl+Alt+Enter)">替换</button>
+                  <button type="button" id="replace-all-btn" class="find-text-btn" title="全部替换">全部替换</button>
+                </div>
+              </div>
+            </div>
+            <div class="editor-body">
+              <aside id="outline-panel" class="outline-panel" hidden aria-label="文档大纲">
+                <div class="outline-header">
+                  <strong>大纲</strong>
+                  <span id="outline-empty" class="outline-empty">暂无标题</span>
+                </div>
+                <div id="outline-list" class="outline-list" role="list"></div>
+              </aside>
+              <div class="editor-main">
+                <div id="source-view" class="source-view" hidden aria-label="原始文档预览">
+                  <div id="source-view-content" class="source-view-content"></div>
+                </div>
+                <div class="editor-surface">
+                  <div id="find-highlight-layer" class="find-highlight-layer" aria-hidden="true"></div>
+                  <textarea id="editor" spellcheck="false" placeholder="输入、粘贴或拖入文档，也可以从右上角导入…" aria-label="Markdown 内容输入区，支持拖入 Markdown、Word 和 Excel 文件"></textarea>
+                </div>
+                <div id="input-empty-state" class="input-empty-state" aria-hidden="true">
+                  <span class="input-empty-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <strong>拖放文件到此处</strong>
+                  <span class="input-empty-formats">支持 Markdown、Word（.docx）和 Excel（.xlsx）</span>
+                  <span class="input-empty-browse-line">或 <button type="button" id="input-empty-browse-btn" class="input-empty-browse-btn">选择文件</button></span>
+                </div>
+                <div id="input-drop-overlay" class="input-drop-overlay" role="status" aria-live="polite" aria-hidden="true">
+                  <span class="input-drop-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </span>
+                  <strong id="input-drop-title">松开以导入文件</strong>
+                  <span id="input-drop-hint">支持 Markdown、Word（.docx）和 Excel（.xlsx）</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整输入与输出宽度，双击恢复左右等宽" title="拖动调整宽度；双击恢复 5:5" tabindex="0"></div>
+
+        <article class="panel preview-panel" id="preview-panel" aria-label="输出">
+          <div class="panel-header" role="toolbar" aria-label="预览区快捷操作">
+            <button
+              type="button"
+              id="output-view-toggle"
+              class="output-view-toggle"
+              data-view="preview"
+              aria-pressed="false"
+              aria-label="输出视图切换器：当前为预览，点击切换至原文"
+              title="切换至原文"
+            >
+              <span class="output-view-state output-view-state-preview" aria-hidden="true">
+                <span class="output-view-label">预览</span>
+                <span class="output-view-icon">
+                  <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </span>
+              </span>
+              <span class="output-view-state output-view-state-source" aria-hidden="true">
+                <span class="output-view-icon">
+                  <svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="output-view-label">原文</span>
+              </span>
+            </button>
+            <div class="pane-action-group" role="group" aria-label="输出与导出操作">
+              <button type="button" class="pane-action-btn" data-quick-action="copy-preview" title="复制当前输出的纯文本内容">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h10v11H8zM5 5h10v3M5 5v11h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                <span>复制</span>
+              </button>
+              <div class="pane-menu-wrap">
+                <button type="button" id="quick-export-btn" class="pane-action-btn" data-convert aria-controls="quick-export-menu" aria-haspopup="menu" aria-expanded="false" title="选择导出格式">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M8 14l4-4 4 4M5 7V4h14v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span>导出</span>
+                  <svg class="pane-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div id="quick-export-menu" class="pane-action-menu" role="menu" aria-label="导出格式">
+                  <button type="button" data-quick-action="export-current-md" data-convert role="menuitem">
+                    <span class="action-format-badge">MD</span>
+                    <span>Markdown 文档</span>
+                  </button>
+                  <button type="button" data-quick-action="export-current-html" data-convert role="menuitem">
+                    <span class="action-format-badge">HTML</span>
+                    <span>网页文档</span>
+                  </button>
+                  <button type="button" data-quick-action="export-current-docx" data-convert role="menuitem">
+                    <span class="action-format-badge">DOCX</span>
+                    <span>Word 文档</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="preview" aria-label="Markdown 渲染输出"></div>
+          <pre id="raw-output" hidden tabindex="0" aria-label="转换后的 Markdown 原始文本"></pre>
+        </article>
+      </section>
+
+      <footer class="statusbar">
+        <span class="spinner" id="spinner" aria-hidden="true"></span>
+        <span id="status" role="status" aria-live="polite">就绪</span>
+        <span class="status-right">
+          <span id="word-count">0 字</span>
+          <span id="zoom-level" aria-label="内容显示比例 100%">100%</span>
+        </span>
+      </footer>
+    </div>
+
+    <dialog id="appearance-dialog" class="appearance-dialog" aria-labelledby="appearance-title">
+      <form method="dialog">
+        <header class="appearance-header">
+          <h2 id="appearance-title">外观设置</h2>
+          <button class="appearance-close icon-btn" value="close" aria-label="关闭外观设置" title="关闭">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="appearance-body">
+          <div class="appearance-media-row">
+            <div class="appearance-media-copy">
+              <span class="appearance-label">背景素材</span>
+              <span id="background-file-name" class="appearance-value" title="未选择背景素材">未选择</span>
+            </div>
+            <div class="appearance-media-actions">
+              <button type="button" id="choose-background-btn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6l2 2h8v10H4V6zm2 3v7h12v-6h-7l-2-2H6v1z" fill="currentColor"/></svg>
+                选择
+              </button>
+              <button type="button" id="clear-background-btn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12M9 7V4h6v3m-8 0 1 13h8l1-13M10 10v7m4-7v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                清除
+              </button>
+            </div>
+            <input id="background-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden />
+          </div>
+
+          <label class="appearance-control" for="background-color-input">
+            <span class="appearance-label">背景底色</span>
+            <input id="background-color-input" class="color-swatch" type="color" value="#e8eef5" />
+          </label>
+
+          <label class="appearance-control" for="background-fit-select">
+            <span class="appearance-label">背景适配</span>
+            <select id="background-fit-select" class="appearance-select">
+              <option value="cover">铺满窗口（推荐）</option>
+              <option value="contain">完整显示</option>
+              <option value="fill">拉伸填充</option>
+            </select>
+          </label>
+
+          <label class="appearance-control appearance-range" for="background-opacity-input">
+            <span class="appearance-label">背景不透明度</span>
+            <span class="range-wrap">
+              <input id="background-opacity-input" type="range" min="0" max="100" step="5" value="100" />
+              <output id="background-opacity-value" for="background-opacity-input">100%</output>
+            </span>
+          </label>
+
+          <label class="appearance-control appearance-range" for="panel-opacity-input">
+            <span class="appearance-label">面板与按钮不透明度</span>
+            <span class="range-wrap">
+              <input id="panel-opacity-input" type="range" min="5" max="100" step="1" value="94" />
+              <output id="panel-opacity-value" for="panel-opacity-input">94%</output>
+            </span>
+          </label>
+
+          <label class="appearance-control appearance-range" for="code-block-opacity-input">
+            <span class="appearance-label">代码块背景不透明度</span>
+            <span class="range-wrap">
+              <input id="code-block-opacity-input" type="range" min="0" max="100" step="1" value="36" />
+              <output id="code-block-opacity-value" for="code-block-opacity-input">36%</output>
+            </span>
+          </label>
+
+          <div class="appearance-control">
+            <span id="adaptive-contrast-label" class="appearance-label">自动反色显示</span>
+            <button
+              type="button"
+              id="adaptive-contrast-toggle"
+              class="appearance-switch"
+              role="switch"
+              aria-checked="true"
+              aria-labelledby="adaptive-contrast-label adaptive-contrast-value"
+            >
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span id="adaptive-contrast-value" class="switch-value">开启</span>
+            </button>
+          </div>
+
+          <div class="appearance-control">
+            <span id="panel-blur-label" class="appearance-label">面板背景模糊</span>
+            <button
+              type="button"
+              id="panel-blur-toggle"
+              class="appearance-switch"
+              role="switch"
+              aria-checked="true"
+              aria-labelledby="panel-blur-label panel-blur-value"
+            >
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              <span id="panel-blur-value" class="switch-value">开启</span>
+            </button>
+          </div>
+
+          <label class="appearance-control" for="button-text-color-input">
+            <span class="appearance-label">按钮文字</span>
+            <input id="button-text-color-input" class="color-swatch" type="color" value="#172033" />
+          </label>
+
+          <label class="appearance-control" for="editor-color-input">
+            <span class="appearance-label">输入区字体</span>
+            <input id="editor-color-input" class="color-swatch" type="color" value="#172033" />
+          </label>
+
+          <label class="appearance-control" for="preview-color-input">
+            <span class="appearance-label">输出区字体</span>
+            <input id="preview-color-input" class="color-swatch" type="color" value="#1e293b" />
+          </label>
+        </div>
+
+        <footer class="appearance-footer">
+          <button type="button" id="reset-appearance-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            恢复默认
+          </button>
+          <button class="primary" value="done">完成</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <div id="sidebar-context-menu" class="sidebar-context-menu" role="menu" aria-label="项目右键菜单" hidden></div>
+
+    <div id="editor-context-menu" class="editor-context-menu" role="menu" aria-label="编辑器右键菜单" hidden>
+      <button type="button" data-context-action="copy" role="menuitem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        复制
+      </button>
+      <button type="button" data-context-action="paste" role="menuitem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 3h6v4H9zM6 7h12v14H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        粘贴
+      </button>
+      <button type="button" data-context-action="format-json" role="menuitem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M9 5v14M15 5v14M7 19h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        格式化 JSON
+      </button>
+      <button type="button" data-context-action="table" role="menuitem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        插入表格
+      </button>
+      <button type="button" data-context-action="image" role="menuitem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="9" r="1.5" fill="currentColor"/><path d="m4 18 5-5 3 3 3-3 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        插入图片
+      </button>
+      <div class="editor-context-submenu-wrap">
+        <button type="button" class="context-menu-trigger" data-context-submenu="code" aria-haspopup="menu" aria-expanded="false" role="menuitem">
+          <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>插入代码块</span>
+          <svg class="context-menu-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="editor-context-submenu context-code-menu" role="menu" aria-label="代码语言">
+          <button type="button" data-context-code="text" role="menuitem">纯文本</button>
+          <button type="button" data-context-code="json" role="menuitem">JSON</button>
+          <button type="button" data-context-code="python" role="menuitem">Python</button>
+          <button type="button" data-context-code="java" role="menuitem">Java</button>
+          <button type="button" data-context-code="javascript" role="menuitem">JavaScript</button>
+          <button type="button" data-context-code="node" role="menuitem">Node.js</button>
+          <button type="button" data-context-code="c" role="menuitem">C</button>
+          <button type="button" data-context-code="cpp" role="menuitem">C++</button>
+          <button type="button" data-context-code="csharp" role="menuitem">C#</button>
+          <button type="button" data-context-code="sql" role="menuitem">SQL</button>
+          <button type="button" data-context-code="powershell" role="menuitem">PowerShell</button>
+          <button type="button" data-context-code="cmd" role="menuitem">CMD / BAT</button>
+        </div>
+      </div>
+      <button type="button" data-context-action="quote" role="menuitem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3M20 7h-3a1 1 0 0 0-1 1v4a1 1 0 0 1 1 1h2v3a3 3 0 0 1-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        插入引用
+      </button>
+    </div>
+
+    <div id="toast" class="toast" role="alert" aria-live="assertive"></div>
+
+    <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message">
+      <form id="app-dialog-form" method="dialog" class="app-dialog-form">
+        <header class="app-dialog-header">
+          <h2 id="app-dialog-title">提示</h2>
+        </header>
+        <div class="app-dialog-body">
+          <p id="app-dialog-message" class="app-dialog-message"></p>
+          <label id="app-dialog-field" class="app-dialog-field" hidden>
+            <span id="app-dialog-field-label" class="app-dialog-field-label" hidden></span>
+            <input id="app-dialog-input" class="app-dialog-input" type="text" autocomplete="off" spellcheck="false" />
+          </label>
+        </div>
+        <footer class="app-dialog-footer">
+          <button type="button" id="app-dialog-cancel" class="app-dialog-btn app-dialog-btn-secondary" value="cancel">取消</button>
+          <button type="submit" id="app-dialog-confirm" class="app-dialog-btn app-dialog-btn-primary" value="confirm">确定</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
