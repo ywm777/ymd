@@ -1,7 +1,8 @@
-// 防止 release 模式下弹出黑色控制台窗口（仅 Windows 生效，其它平台忽略）
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// 始终使用 GUI 子系统：双击 / 文件关联打开时不要弹出黑色控制台。
+// 开发时日志仍可通过 `npm run tauri -- dev` 的终端或调试器查看。
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
@@ -9,13 +10,169 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::ipc::Response;
+use tauri::{Emitter, Manager};
 
 const PROG_ID: &str = "ExchangeMD.md";
 const APP_NAME: &str = "MarkFlow.exe";
 const MD_EXTS: &[&str] = &[".md", ".markdown", ".mdown"];
+const WINDOW_GEOMETRY_FILE: &str = "window-geometry.json";
+const PREFERRED_WINDOW_WIDTH: f64 = 1380.0;
+const PREFERRED_WINDOW_HEIGHT: f64 = 860.0;
+const DESIGN_MIN_WIDTH: f64 = 960.0;
+const DESIGN_MIN_HEIGHT: f64 = 640.0;
 static WINDOW_COUNTER: AtomicU64 = AtomicU64::new(1);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// 与前端 markflow:windowGeometry 对齐的窗口几何（逻辑像素）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowGeometry {
+    width: f64,
+    height: f64,
+    x: f64,
+    y: f64,
+    #[serde(default)]
+    maximized: bool,
+}
+
+fn clamp_f64(n: f64, min: f64, max: f64) -> f64 {
+    n.max(min).min(max)
+}
+
+fn window_geometry_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join(WINDOW_GEOMETRY_FILE))
+}
+
+fn load_window_geometry_file(app: &tauri::AppHandle) -> Option<WindowGeometry> {
+    let path = window_geometry_path(app)?;
+    let raw = fs::read_to_string(path).ok()?;
+    let data: WindowGeometry = serde_json::from_str(&raw).ok()?;
+    if !data.width.is_finite() || !data.height.is_finite() || data.width < 200.0 || data.height < 160.0
+    {
+        return None;
+    }
+    Some(data)
+}
+
+fn save_window_geometry_file(app: &tauri::AppHandle, geometry: &WindowGeometry) -> Result<(), String> {
+    let path = window_geometry_path(app).ok_or_else(|| "无法解析应用数据目录".to_string())?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建数据目录失败：{e}"))?;
+    }
+    let raw = serde_json::to_string(geometry).map_err(|e| format!("序列化窗口几何失败：{e}"))?;
+    fs::write(&path, raw).map_err(|e| format!("写入窗口几何失败：{e}"))
+}
+
+/// 读取主显示器工作区（逻辑像素）。失败时给一个常见桌面兜底。
+fn read_work_area_logical(window: &tauri::WebviewWindow) -> (f64, f64, f64, f64) {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let scale = monitor.scale_factor().max(0.5);
+        let work = monitor.work_area();
+        (
+            work.size.width as f64 / scale,
+            work.size.height as f64 / scale,
+            work.position.x as f64 / scale,
+            work.position.y as f64 / scale,
+        )
+    } else {
+        (1440.0, 900.0, 0.0, 0.0)
+    }
+}
+
+fn compute_adaptive_size(work_w: f64, work_h: f64) -> (f64, f64, f64, f64) {
+    let margin = 32.0;
+    let avail_w = (work_w - margin).max(360.0);
+    let avail_h = (work_h - margin).max(280.0);
+    let min_w = DESIGN_MIN_WIDTH.min(avail_w);
+    let min_h = DESIGN_MIN_HEIGHT.min(avail_h);
+    let width = clamp_f64(
+        PREFERRED_WINDOW_WIDTH.min(avail_w * 0.88).round(),
+        min_w,
+        avail_w,
+    );
+    let height = clamp_f64(
+        PREFERRED_WINDOW_HEIGHT.min(avail_h * 0.88).round(),
+        min_h,
+        avail_h,
+    );
+    (width, height, min_w, min_h)
+}
+
+fn clamp_geometry_to_work(
+    geo: &WindowGeometry,
+    work_w: f64,
+    work_h: f64,
+    work_x: f64,
+    work_y: f64,
+    min_w: f64,
+    min_h: f64,
+) -> WindowGeometry {
+    let margin = 16.0;
+    let max_w = (work_w - margin).max(min_w);
+    let max_h = (work_h - margin).max(min_h);
+    let width = clamp_f64(geo.width.round(), min_w, max_w);
+    let height = clamp_f64(geo.height.round(), min_h, max_h);
+    let min_visible = 48.0;
+    let max_x = work_x + work_w - min_visible;
+    let max_y = work_y + work_h - min_visible;
+    let min_x = work_x + min_visible - width;
+    let min_y = work_y;
+    WindowGeometry {
+        width,
+        height,
+        x: clamp_f64(geo.x.round(), min_x, max_x),
+        y: clamp_f64(geo.y.round(), min_y, max_y),
+        maximized: geo.maximized,
+    }
+}
+
+/// 在 show 之前应用记忆尺寸 / 屏幕自适应，避免先默认再跳变。
+fn apply_window_geometry_before_show(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    use tauri::LogicalPosition;
+    use tauri::LogicalSize;
+
+    let (work_w, work_h, work_x, work_y) = read_work_area_logical(window);
+    let (adaptive_w, adaptive_h, min_w, min_h) = compute_adaptive_size(work_w, work_h);
+    let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+
+    if let Some(saved) = load_window_geometry_file(app) {
+        let next = clamp_geometry_to_work(&saved, work_w, work_h, work_x, work_y, min_w, min_h);
+        let _ = window.set_size(LogicalSize::new(next.width, next.height));
+        let _ = window.set_position(LogicalPosition::new(next.x, next.y));
+        if next.maximized {
+            let _ = window.maximize();
+        } else {
+            let _ = window.unmaximize();
+        }
+        return;
+    }
+
+    let x = (work_x + (work_w - adaptive_w) / 2.0).round();
+    let y = (work_y + (work_h - adaptive_h) / 2.0).round();
+    let _ = window.set_size(LogicalSize::new(adaptive_w, adaptive_h));
+    let _ = window.set_position(LogicalPosition::new(x, y));
+}
+
+#[tauri::command]
+fn save_window_geometry(app: tauri::AppHandle, geometry: WindowGeometry) -> Result<(), String> {
+    if !geometry.width.is_finite()
+        || !geometry.height.is_finite()
+        || geometry.width < 200.0
+        || geometry.height < 160.0
+    {
+        return Err("无效的窗口尺寸".into());
+    }
+    save_window_geometry_file(&app, &geometry)
+}
 
 // ---------- 跨平台「用系统默认程序打开」 ----------
 
@@ -257,18 +414,39 @@ fn new_window(app: tauri::AppHandle) -> Result<(), String> {
         .inner_size(1320.0, 820.0)
         .min_inner_size(960.0, 640.0)
         .decorations(false)
+        .visible(false)
         .center()
         .build()
         .map(|_| ())
         .map_err(|e| format!("新建窗口失败：{e}"))
+    }
+
+/// 从命令行参数里挑出要打开的文档路径（.md / Office）
+fn file_path_from_args(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter().find(|a| {
+        let lower = a.to_lowercase();
+        MD_EXTS.iter().any(|ext| lower.ends_with(ext))
+            || lower.ends_with(".docx")
+            || lower.ends_with(".xlsx")
+            || lower.ends_with(".doc")
+            || lower.ends_with(".xls")
+    })
 }
 
 /// 启动时传入的文件路径（通过双击 / 右键打开时由系统传入 argv）
 #[tauri::command]
 fn get_launch_file() -> Option<String> {
-    std::env::args()
-        .skip(1)
-        .find(|a| MD_EXTS.iter().any(|ext| a.to_lowercase().ends_with(ext)))
+    file_path_from_args(std::env::args().skip(1))
+}
+
+/// 把已有主窗口拉到前台（二次启动 / 单实例复用）
+fn focus_main_window(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 /// 用系统默认浏览器打开外部链接（不在应用窗口内跳转）
@@ -474,7 +652,29 @@ fn reg_add(args: &[&str]) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        // 必须最先注册：二次启动立刻杀掉新进程，并通知已有实例
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            focus_main_window(app);
+            // payload：要打开的文件路径（没有则为 null）
+            let path = file_path_from_args(argv.into_iter().skip(1));
+            let _ = app.emit("single-instance-open", path);
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // 先按磁盘上的记忆尺寸/屏幕自适应摆好，再 show，避免默认大窗闪一下。
+            // 完整 UI 仍由前端 app-ready 后再露出 #app。
+            if let Some(window) = app.get_webview_window("main") {
+                apply_window_geometry_before_show(app.handle(), &window);
+                let _ = window.show();
+                let fallback = window.clone();
+                std::thread::spawn(move || {
+                    // 前端异常时兜底，避免永远无窗口
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    let _ = fallback.show();
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_text_file,
             read_file_bytes,
@@ -493,6 +693,7 @@ fn main() {
             register_md_handler,
             open_default_apps_settings,
             open_url,
+            save_window_geometry,
         ])
         .run(tauri::generate_context!())
         .expect("运行 MarkFlow 时出错");

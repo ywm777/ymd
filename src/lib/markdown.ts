@@ -15,9 +15,9 @@ const largeRenderer = new MarkdownIt({
   breaks: true,
 })
 
-/** 超过该长度启用大文档虚拟预览（只渲染可视块） */
-export const LARGE_MARKDOWN_CHARS = 16_000
-export const HUGE_MARKDOWN_CHARS = 64_000
+/** 中等文档：关 linkify 等昂贵选项 */
+export const LARGE_MARKDOWN_CHARS = 8_000
+export const HUGE_MARKDOWN_CHARS = 200_000
 
 function pickRenderer(markdown: string) {
   return markdown.length >= LARGE_MARKDOWN_CHARS ? largeRenderer : renderer
@@ -26,8 +26,28 @@ function pickRenderer(markdown: string) {
 /** 把 Markdown 渲染成预览用的 HTML（经过消毒，防 XSS） */
 export function renderMarkdown(markdown: string): string {
   return DOMPurify.sanitize(pickRenderer(markdown).render(markdown), {
-    ADD_ATTR: ['style', 'target'],
+    ADD_ATTR: ['style', 'target', 'data-block-index', 'data-source-line', 'data-source-offset'],
   })
+}
+
+/**
+ * @deprecated 块地图已统一走 buildDocumentBlockMap（token 路径）。
+ * 保留导出供 smoke / 旧调用兼容。
+ */
+export function extractTopLevelSourceLines(markdown: string): Array<{ startLine: number; endLine: number }> {
+  if (!markdown) return []
+  const md = pickRenderer(markdown)
+  const tokens = md.parse(markdown, {})
+  const lines: Array<{ startLine: number; endLine: number }> = []
+  for (const token of tokens) {
+    if (token.level !== 0) continue
+    if (!token.map || token.map.length < 2) continue
+    if (token.nesting === -1) continue
+    const startLine = token.map[0] + 1
+    const endLine = token.map[1]
+    lines.push({ startLine, endLine: Math.max(startLine, endLine) })
+  }
+  return lines
 }
 
 /**

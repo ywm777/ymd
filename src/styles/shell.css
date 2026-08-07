@@ -42,7 +42,8 @@
 @supports (mix-blend-mode: difference) {
   .adaptive-contrast-enabled #app .group-label,
   .adaptive-contrast-enabled #app .panel-header h2,
-  .adaptive-contrast-enabled #app .panel-header span,
+  .adaptive-contrast-enabled #app .panel-header > span,
+  .adaptive-contrast-enabled #app .panel-header .pane-header-meta,
   .adaptive-contrast-enabled #app button .adaptive-contrast {
     color: var(--adaptive-text);
     mix-blend-mode: normal;
@@ -63,16 +64,20 @@
 .file-tree-toggle-btn svg { width: 17px; height: 17px; }
 .settings-wrap { order: 3; flex: 0 0 auto; }
 .menu-chevron { width: 14px; height: 14px; }
+/* 左侧菜单：向右展开。导出菜单在 window.css 单独右对齐，勿并入本规则（会 left+right 冲突裁切） */
 .conversion-menu,
 .file-menu {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
+  right: auto;
   z-index: 200;
-  display: flex;
+  display: none;
   flex-direction: column;
   gap: 2px;
   min-width: 148px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
   padding: 4px;
   background: rgba(255, 253, 250, calc(var(--panel-opacity) * 0.96));
   border: 1px solid var(--border-strong);
@@ -88,6 +93,7 @@
 }
 .conversion-menu.open,
 .file-menu.open {
+  display: flex !important;
   opacity: 1;
   visibility: visible;
   transform: translateY(0);

@@ -1,19 +1,22 @@
 /**
  * 预览渲染
  *
- * 小文档：全量渲染（体验不变）
- * 大文档：可视窗口虚拟预览（只渲染屏幕附近块）—— 借鉴 VS Code / 虚拟列表成功实践
+ * 策略（针对 30–100KB 纯文本等「中等文档」优先丝滑）：
+ * 1. 默认全量渲染一次，滚动时不再动 DOM
+ * 2. 中等以上关闭花活（表格编辑、重高亮）
+ * 3. 仅超大文档（≥200KB）才启用可视窗口虚拟预览
+ * 4. 块级锚点（data-block-index / data-source-line）供映射滚动同步
  */
 
 import { isTauri } from '@tauri-apps/api/core'
+import { renderMarkdown } from '../../lib/markdown'
 import {
-  HUGE_MARKDOWN_CHARS,
-  LARGE_MARKDOWN_CHARS,
-  renderMarkdown,
-} from '../../lib/markdown'
-import {
+  blockProgressToScrollTop,
+  buildDocumentBlockMap,
   estimateBlockHeight,
-  splitMarkdownBlocks,
+  scrollTopToBlockProgress,
+  type DocumentBlockMap,
+  type DocumentViewport,
   type MarkdownBlock,
 } from '../../lib/markdown-blocks'
 import {
@@ -23,13 +26,21 @@ import {
 import { readFileBytes, resolveRelativePath } from '../../services/fs'
 import { isRelativeImageSource, imageMimeType } from './images'
 
+/** 中等文档：简化装饰 + 编辑器轻 chrome；仍全量渲染 + 映射同步 */
+export const MEDIUM_DOC_CHARS = 8_000
+/**
+ * 超大文档：可视窗口虚拟预览。
+ * 阈值偏高：对 50–150KB 静态 DOM 通常仍优于滚动中反复 markdown-it。
+ * 用户打开更大文件（≥200KB）才切虚拟 + 测高写回 + 映射同步。
+ */
+export const VIRTUAL_DOC_CHARS = 200_000
+
 const PREVIEW_DEBOUNCE_MS = 100
-const PREVIEW_DEBOUNCE_LARGE_MS = 500
-const PREVIEW_DEBOUNCE_HUGE_MS = 1000
-/** 可视区上下额外保留的块数 */
+const PREVIEW_DEBOUNCE_MEDIUM_MS = 280
+const PREVIEW_DEBOUNCE_VIRTUAL_MS = 600
+/** 虚拟窗口 overscan：大屏/快速滚动时略增，减少白闪 */
 const OVERSCAN_BLOCKS = 4
-/** 滚动后合并重绘的 rAF 节流 */
-const SCROLL_RENDER_MIN_MS = 32
+const SCROLL_RENDER_MIN_MS = 40
 
 export type PreviewDom = {
   preview: HTMLElement
@@ -39,6 +50,16 @@ export type PreviewDom = {
 export type PreviewDeps = {
   getCurrentFile: () => string | null
   enhancePreviewTable: (table: HTMLTableElement, tableIndex: number) => void
+  /** 预览 DOM / 虚拟高度变化后通知布局层重测 */
+  onPreviewMetricsChanged?: () => void
+  /** 文档规模变化：编辑器可切换轻量 chrome（关行号等） */
+  onDocModeChanged?: (mode: { medium: boolean; virtual: boolean; chars: number }) => void
+}
+
+export type PreviewScrollTarget = {
+  scrollTop: number
+  /** 是否有可靠块几何 */
+  mapped: boolean
 }
 
 export type PreviewController = {
@@ -47,7 +68,19 @@ export type PreviewController = {
   flushScheduledPreview: () => void
   renderPreview: (value: string, options?: { immediate?: boolean }) => void
   isLargeDocMode: () => boolean
+  isVirtualMode: () => boolean
   getDocCharCount: () => number
+  getBlockMap: () => DocumentBlockMap | null
+  /** viewport → 预览 scrollTop（ViewportSync 主路径） */
+  previewScrollForViewport: (viewport: DocumentViewport) => PreviewScrollTarget
+  /** 预览 scrollTop → viewport */
+  viewportAtPreviewScroll: (scrollTop: number) => DocumentViewport | null
+  /** @deprecated 兼容旧调用；等同 previewScrollForViewport */
+  previewScrollForBlock: (index: number, fraction: number) => PreviewScrollTarget
+  /** @deprecated 兼容旧调用 */
+  blockProgressAtPreviewScroll: (scrollTop: number) => DocumentViewport | null
+  /** 静态几何缓存失效（布局变化后） */
+  invalidateGeometry: () => void
 }
 
 type VirtualState = {
@@ -69,15 +102,18 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   let pendingPreviewValue: string | null = null
   let lastRenderedMarkdown: string | null = null
   let lastDocChars = 0
-  let largeDocMode = false
+  /** 中等文档模式（轻量 CSS） */
+  let mediumDocMode = false
+  /** 超大虚拟预览 */
+  let virtualMode = false
   let virtual: VirtualState | null = null
+  let blockMap: DocumentBlockMap | null = null
   let scrollBound = false
   let lastScrollRenderAt = 0
-  let shell: {
-    top: HTMLElement
-    mid: HTMLElement
-    bottom: HTMLElement
-  } | null = null
+  let shell: { top: HTMLElement; mid: HTMLElement; bottom: HTMLElement } | null = null
+  /** 静态预览：块顶边相对内容的 offset + 高度（缓存，滚动帧不测 layout） */
+  let staticGeometry: { tops: number[]; heights: number[]; prefix: number[] } | null = null
+  let staticGeometryDirty = true
 
   function clearPreviewImageCache() {
     previewImageCache.forEach((url) => URL.revokeObjectURL(url))
@@ -87,21 +123,35 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   }
 
   function previewDebounceMs(length: number) {
-    if (length >= HUGE_MARKDOWN_CHARS) return PREVIEW_DEBOUNCE_HUGE_MS
-    if (length >= LARGE_MARKDOWN_CHARS) return PREVIEW_DEBOUNCE_LARGE_MS
+    if (length >= VIRTUAL_DOC_CHARS) return PREVIEW_DEBOUNCE_VIRTUAL_MS
+    if (length >= MEDIUM_DOC_CHARS) return PREVIEW_DEBOUNCE_MEDIUM_MS
     return PREVIEW_DEBOUNCE_MS
   }
 
-  function setLargeDocMode(enabled: boolean) {
-    largeDocMode = enabled
-    dom.preview.classList.toggle('is-large-doc', enabled)
-    document.documentElement.dataset.largeDoc = enabled ? '1' : '0'
+  function applyDocMode(chars: number) {
+    mediumDocMode = chars >= MEDIUM_DOC_CHARS
+    virtualMode = chars >= VIRTUAL_DOC_CHARS
+    // 中等文档：轻量绘制；仍保留滚动同步
+    dom.preview.classList.toggle('is-medium-doc', mediumDocMode)
+    dom.preview.classList.toggle('is-large-doc', mediumDocMode)
+    dom.preview.classList.toggle('is-virtual-doc', virtualMode)
+    // largeDoc 仅表示「可关毛玻璃」的中等+文档
+    document.documentElement.dataset.largeDoc = mediumDocMode ? '1' : '0'
+    // virtualDoc 表示超大虚拟预览（有 map 后布局层仍可同步）
+    document.documentElement.dataset.virtualDoc = virtualMode ? '1' : '0'
+    const editor = document.getElementById('editor')
+    editor?.classList.toggle('is-medium-doc', mediumDocMode)
+    deps.onDocModeChanged?.({ medium: mediumDocMode, virtual: virtualMode, chars })
   }
 
   function syncRawOutput(value: string) {
     if (dom.rawOutput.hidden) return
     if (dom.rawOutput.textContent === value) return
     dom.rawOutput.textContent = value
+  }
+
+  function notifyMetrics() {
+    deps.onPreviewMetricsChanged?.()
   }
 
   function schedulePreviewRender(value: string) {
@@ -153,7 +203,7 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
           url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: imageMimeType(source) }))
           previewImageCache.set(path, url)
         }
-        if (token === previewRenderToken && (root === dom.preview ? dom.preview.contains(image) : true)) {
+        if (token === previewRenderToken) {
           image.src = url
           previewImageObjectUrls.add(url)
         }
@@ -163,7 +213,8 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     }
   }
 
-  function decorateFragment(root: HTMLElement, token: number, plainOnly: boolean) {
+  function decorateFragment(root: HTMLElement, token: number, light: boolean) {
+    // 中等/超大：只加复制按钮，代码保持纯文本，表格只读
     root.querySelectorAll<HTMLPreElement>('pre').forEach((pre) => {
       if (token !== previewRenderToken) return
       if (pre.closest('.code-block')) return
@@ -177,11 +228,10 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
       setCodeCopyButtonState(button)
       pre.before(wrapper)
       wrapper.append(pre, button)
-      enhanceCodeBlock(code, { plainOnly })
+      enhanceCodeBlock(code, { plainOnly: light })
     })
 
-    if (plainOnly) {
-      // 大文档：表格只读，不挂编辑监听
+    if (light) {
       root.querySelectorAll<HTMLTableElement>('table').forEach((table) => {
         if (table.closest('.preview-table-editor')) return
         const wrapper = document.createElement('div')
@@ -195,7 +245,7 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     root.querySelectorAll<HTMLTableElement>('table').forEach((table, index) => {
       if (table.closest('.preview-table-editor')) return
       const cells = table.querySelectorAll('th, td').length
-      if (cells > 100 || table.rows.length > 36) {
+      if (cells > 80 || table.rows.length > 30) {
         const wrapper = document.createElement('div')
         wrapper.className = 'preview-table-editor is-readonly-table'
         table.before(wrapper)
@@ -204,6 +254,86 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
       }
       deps.enhancePreviewTable(table, index)
     })
+  }
+
+  /**
+   * 顶层 DOM 与 DocumentBlockMap 1:1 打锚（token 地图与 render 同序）。
+   * 不按 token.map 二次对齐，避免 index 错位导致同步静默失败。
+   */
+  function tagBlockAnchors(root: HTMLElement, blocks: MarkdownBlock[], fromIndex = 0) {
+    const children = [...root.children] as HTMLElement[]
+    if (!children.length || !blocks.length) return
+    const n = Math.min(children.length, blocks.length)
+    for (let i = 0; i < n; i += 1) {
+      const b = blocks[i]
+      const el = children[i]
+      el.dataset.blockIndex = String(fromIndex + i)
+      el.dataset.sourceLine = String(b.startLine)
+      el.dataset.sourceOffset = String(b.startOffset)
+    }
+    // 多余顶层节点（装饰插入）挂到最后一块，避免无锚点
+    for (let i = n; i < children.length; i += 1) {
+      const b = blocks[blocks.length - 1]
+      const el = children[i]
+      el.dataset.blockIndex = String(fromIndex + blocks.length - 1)
+      el.dataset.sourceLine = String(b.startLine)
+      el.dataset.sourceOffset = String(b.startOffset)
+    }
+  }
+
+  function invalidateGeometry() {
+    staticGeometryDirty = true
+  }
+
+  /** 测量静态预览块几何；结果缓存供滚动帧使用 */
+  function ensureStaticGeometry(): typeof staticGeometry {
+    if (!blockMap?.blocks.length) {
+      staticGeometry = null
+      return null
+    }
+    if (staticGeometry && !staticGeometryDirty) return staticGeometry
+    const nodes = dom.preview.querySelectorAll<HTMLElement>('[data-block-index]')
+    if (!nodes.length) {
+      staticGeometry = null
+      return null
+    }
+    const n = blockMap.blocks.length
+    const tops = new Array<number>(n).fill(0)
+    const heights = new Array<number>(n).fill(0)
+    const seen = new Array<boolean>(n).fill(false)
+    const rootTop = dom.preview.getBoundingClientRect().top
+    const scrollTop = dom.preview.scrollTop
+    for (let i = 0; i < nodes.length; i += 1) {
+      const el = nodes[i]
+      const idx = Number(el.dataset.blockIndex)
+      if (!Number.isFinite(idx) || idx < 0 || idx >= n || seen[idx]) continue
+      const rect = el.getBoundingClientRect()
+      tops[idx] = rect.top - rootTop + scrollTop
+      heights[idx] = Math.max(1, rect.height)
+      seen[idx] = true
+    }
+    // 未命中的块：用相邻估算，避免空洞
+    let lastTop = 0
+    let lastH = 28
+    for (let i = 0; i < n; i += 1) {
+      if (seen[i]) {
+        lastTop = tops[i]
+        lastH = heights[i]
+      } else {
+        tops[i] = lastTop + lastH
+        heights[i] = estimateBlockHeight(blockMap.blocks[i])
+        lastTop = tops[i]
+        lastH = heights[i]
+      }
+    }
+    const prefix = new Array<number>(n + 1)
+    prefix[0] = tops[0] ?? 0
+    // 用 tops 作为绝对位置；prefix[i]=tops[i] 供 scrollTop 二分
+    for (let i = 0; i < n; i += 1) prefix[i] = tops[i]
+    prefix[n] = (tops[n - 1] ?? 0) + (heights[n - 1] ?? 0)
+    staticGeometry = { tops, heights, prefix }
+    staticGeometryDirty = false
+    return staticGeometry
   }
 
   function buildPrefix(heights: number[]) {
@@ -229,7 +359,6 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   }
 
   function findStartIndex(prefix: number[], scrollTop: number) {
-    // 二分：第一个 prefix[i+1] > scrollTop 的 i
     let lo = 0
     let hi = prefix.length - 2
     while (lo < hi) {
@@ -250,6 +379,27 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     return { start, end }
   }
 
+  /** 虚拟窗口 paint 后实测高度写回，减少估高漂移 */
+  function measureVirtualHeights(mid: HTMLElement, start: number, end: number) {
+    if (!virtual) return false
+    let changed = false
+    const children = [...mid.children] as HTMLElement[]
+    for (let i = 0; i < children.length; i += 1) {
+      const abs = start + i
+      if (abs >= end || abs >= virtual.heights.length) break
+      const h = Math.max(8, Math.round(children[i].getBoundingClientRect().height))
+      if (Math.abs(h - virtual.heights[abs]) > 1) {
+        virtual.heights[abs] = h
+        changed = true
+      }
+    }
+    if (changed) {
+      virtual.prefix = buildPrefix(virtual.heights)
+      virtual.totalHeight = virtual.prefix[virtual.prefix.length - 1]
+    }
+    return changed
+  }
+
   function paintVirtualWindow(token: number, force = false) {
     if (!virtual || token !== previewRenderToken) return
     const { top, mid, bottom } = ensureShell()
@@ -260,68 +410,42 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
 
     virtual.start = start
     virtual.end = end
-    const topH = virtual.prefix[start]
-    const bottomH = virtual.totalHeight - virtual.prefix[end]
-    top.style.height = `${topH}px`
-    bottom.style.height = `${Math.max(0, bottomH)}px`
+    top.style.height = `${virtual.prefix[start]}px`
+    bottom.style.height = `${Math.max(0, virtual.totalHeight - virtual.prefix[end])}px`
 
-    const frag = document.createDocumentFragment()
+    const slice = virtual.blocks.slice(start, end)
     const host = document.createElement('div')
-    // 合并渲染可见块，减少 markdown-it 调用次数
-    const slice = virtual.blocks.slice(start, end).map((b) => b.text).join('\n\n')
-    host.innerHTML = renderMarkdown(slice)
-    while (host.firstChild) frag.append(host.firstChild)
-    mid.replaceChildren(frag)
+    host.innerHTML = renderMarkdown(slice.map((b) => b.text).join('\n\n'))
+    mid.replaceChildren(...host.childNodes)
     decorateFragment(mid, token, true)
+    tagBlockAnchors(mid, slice, start)
     void resolvePreviewImages(token, mid)
 
-    // 实测高度回写，下次滚动更准（不强制同步 layout 风暴：下一帧量）
+    // 下一帧测高，避免强制同步 layout 拖垮滚动帧
     requestAnimationFrame(() => {
       if (!virtual || token !== previewRenderToken) return
-      const kids = [...mid.children] as HTMLElement[]
-      // 子节点数可能因 markdown 合并块与 DOM 不完全 1:1；用 mid 总高均摊修正
-      if (end > start) {
-        const measured = mid.scrollHeight
-        const estimated = virtual.prefix[end] - virtual.prefix[start]
-        if (measured > 0 && Math.abs(measured - estimated) > 24) {
-          const avg = measured / (end - start)
-          for (let i = start; i < end; i += 1) {
-            // 向实测靠拢，保留单块下限
-            virtual.heights[i] = Math.max(24, Math.round(avg * 0.35 + virtual.heights[i] * 0.65))
-          }
-          // 若 DOM 子项与块数接近，优先用各子项高度
-          if (kids.length === end - start) {
-            kids.forEach((el, i) => {
-              const h = el.offsetHeight
-              if (h > 0) virtual!.heights[start + i] = Math.max(24, h + 12)
-            })
-          }
-          virtual.prefix = buildPrefix(virtual.heights)
-          virtual.totalHeight = virtual.prefix[virtual.prefix.length - 1]
-          top.style.height = `${virtual.prefix[virtual.start]}px`
-          bottom.style.height = `${Math.max(0, virtual.totalHeight - virtual.prefix[virtual.end])}px`
-        }
+      const changed = measureVirtualHeights(mid, start, end)
+      if (changed) {
+        top.style.height = `${virtual.prefix[virtual.start]}px`
+        bottom.style.height = `${Math.max(0, virtual.totalHeight - virtual.prefix[virtual.end])}px`
+        notifyMetrics()
       }
     })
   }
 
   function onPreviewScroll() {
-    if (!largeDocMode || !virtual) return
-    const now = performance.now()
+    if (!virtualMode || !virtual) return
     if (scrollRaf != null) return
-    if (now - lastScrollRenderAt < SCROLL_RENDER_MIN_MS) {
-      scrollRaf = requestAnimationFrame(() => {
-        scrollRaf = null
-        lastScrollRenderAt = performance.now()
-        paintVirtualWindow(previewRenderToken)
-      })
-      return
-    }
+    const now = performance.now()
+    void now
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = null
       lastScrollRenderAt = performance.now()
       paintVirtualWindow(previewRenderToken)
     })
+    if (performance.now() - lastScrollRenderAt < SCROLL_RENDER_MIN_MS) {
+      // already scheduled via rAF
+    }
   }
 
   function ensureScrollBinding() {
@@ -330,29 +454,78 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     dom.preview.addEventListener('scroll', onPreviewScroll, { passive: true })
   }
 
-  function renderSmallDoc(token: number, value: string) {
+  /**
+   * 中等及以下：整篇一次 render（打开更快），token.map + block map 打锚点；
+   * 滚动路径零 JS。大中档（light）装饰延后 idle。
+   */
+  function renderStatic(token: number, value: string, light: boolean) {
     virtual = null
     shell = null
+    staticGeometry = null
+    staticGeometryDirty = true
+    // token 地图与 renderMarkdown 同序 → 顶层 DOM 1:1
+    blockMap = buildDocumentBlockMap(value)
+    const blocks = blockMap.blocks
+
+    if (!blocks.length) {
+      dom.preview.replaceChildren()
+      notifyMetrics()
+      return
+    }
+
     dom.preview.innerHTML = renderMarkdown(value)
+    tagBlockAnchors(dom.preview, blocks, 0)
+
+    const afterDecorate = () => {
+      if (token !== previewRenderToken) return
+      tagBlockAnchors(dom.preview, blocks, 0)
+      staticGeometryDirty = true
+      // 下一帧测几何，避免与 decorate 同步 layout 打架
+      requestAnimationFrame(() => {
+        if (token !== previewRenderToken) return
+        ensureStaticGeometry()
+        notifyMetrics()
+      })
+    }
+
+    if (light) {
+      const run = () => {
+        if (token !== previewRenderToken) return
+        decorateFragment(dom.preview, token, true)
+        void resolvePreviewImages(token)
+        afterDecorate()
+      }
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(run, { timeout: 400 })
+      } else {
+        setTimeout(run, 0)
+      }
+      // 先粗测一版，同步立即可用
+      requestAnimationFrame(() => {
+        if (token !== previewRenderToken) return
+        ensureStaticGeometry()
+        notifyMetrics()
+      })
+      return
+    }
     decorateFragment(dom.preview, token, false)
     void resolvePreviewImages(token)
+    afterDecorate()
   }
 
-  function renderLargeDoc(token: number, value: string) {
+  function renderVirtual(token: number, value: string) {
     ensureScrollBinding()
-    const blocks = splitMarkdownBlocks(value)
+    staticGeometry = null
+    staticGeometryDirty = true
+    blockMap = buildDocumentBlockMap(value)
+    const blocks = blockMap.blocks
     if (!blocks.length) {
       virtual = null
       shell = null
       dom.preview.replaceChildren()
+      notifyMetrics()
       return
     }
-
-    // 占位提示：首帧极轻，随后立刻画窗口
-    if (blocks.length > 80) {
-      dom.preview.innerHTML = '<p class="preview-large-hint">大文档预览模式：仅渲染可见区域…</p>'
-    }
-
     const heights = blocks.map((b) => estimateBlockHeight(b))
     const prefix = buildPrefix(heights)
     virtual = {
@@ -364,8 +537,8 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
       totalHeight: prefix[prefix.length - 1],
     }
     shell = null
-    // 保持当前滚动位置（若用户已在滚）
     paintVirtualWindow(token, true)
+    notifyMetrics()
   }
 
   function renderPreview(value: string, options: { immediate?: boolean } = {}) {
@@ -383,7 +556,6 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     }
     pendingPreviewValue = null
 
-    // 内容相同：跳过重解析；虚拟模式仅在需要时由滚动触发重绘
     if (lastRenderedMarkdown === value && dom.preview.childNodes.length > 0) {
       syncRawOutput(value)
       return
@@ -392,18 +564,70 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     const token = ++previewRenderToken
     lastRenderedMarkdown = value
     lastDocChars = value.length
-    const isLarge = value.length >= LARGE_MARKDOWN_CHARS
-    setLargeDocMode(isLarge)
+    applyDocMode(value.length)
     syncRawOutput(value)
     previewImageObjectUrls.clear()
 
-    if (!isLarge) {
-      renderSmallDoc(token, value)
+    // 37KB 纯文本走这里：全量一次 + 轻量装饰 + 块锚点
+    if (value.length < VIRTUAL_DOC_CHARS) {
+      renderStatic(token, value, value.length >= MEDIUM_DOC_CHARS)
       return
     }
 
-    // 大文档：切块 + 虚拟窗口（DOM 节点数与文档长度脱钩）
-    renderLargeDoc(token, value)
+    renderVirtual(token, value)
+  }
+
+  function previewScrollForViewport(viewport: DocumentViewport): PreviewScrollTarget {
+    const f = Math.max(0, Math.min(1, viewport.fraction))
+    const index = viewport.index
+    if (virtual && virtual.heights.length) {
+      return {
+        scrollTop: blockProgressToScrollTop(virtual.prefix, virtual.heights, index, f),
+        mapped: true,
+      }
+    }
+    const geo = ensureStaticGeometry()
+    if (geo && geo.heights.length) {
+      const i = Math.max(0, Math.min(index, geo.heights.length - 1))
+      return {
+        scrollTop: geo.tops[i] + f * geo.heights[i],
+        mapped: true,
+      }
+    }
+    return { scrollTop: 0, mapped: false }
+  }
+
+  function viewportAtPreviewScroll(scrollTop: number): DocumentViewport | null {
+    if (virtual && virtual.heights.length) {
+      return scrollTopToBlockProgress(virtual.prefix, virtual.heights, scrollTop)
+    }
+    const geo = ensureStaticGeometry()
+    if (!geo || !geo.heights.length) return null
+    // 用 tops 作 prefix 语义：找最后一个 top <= scrollTop
+    const y = Math.max(0, scrollTop)
+    let lo = 0
+    let hi = geo.tops.length - 1
+    let idx = 0
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (geo.tops[mid] <= y) {
+        idx = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    const h = Math.max(1, geo.heights[idx])
+    const fraction = Math.max(0, Math.min(0.999, (y - geo.tops[idx]) / h))
+    return { index: idx, fraction }
+  }
+
+  function previewScrollForBlock(index: number, fraction: number): PreviewScrollTarget {
+    return previewScrollForViewport({ index, fraction })
+  }
+
+  function blockProgressAtPreviewScroll(scrollTop: number): DocumentViewport | null {
+    return viewportAtPreviewScroll(scrollTop)
   }
 
   return {
@@ -411,7 +635,14 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     schedulePreviewRender,
     flushScheduledPreview,
     renderPreview,
-    isLargeDocMode: () => largeDocMode,
+    isLargeDocMode: () => false,
+    isVirtualMode: () => virtualMode,
     getDocCharCount: () => lastDocChars,
+    getBlockMap: () => blockMap,
+    previewScrollForViewport,
+    viewportAtPreviewScroll,
+    previewScrollForBlock,
+    blockProgressAtPreviewScroll,
+    invalidateGeometry,
   }
 }

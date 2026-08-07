@@ -241,5 +241,59 @@ check('实质 ATX 标题优先于 TOC 链接', realHeadings.map((h) => h.text).j
 const label = normalizeTocLabel('3.2.1 选择屏幕 5')
 check('normalizeTocLabel 解析编号与页码', label.level === 3 && label.text === '3.2.1 选择屏幕')
 
+// 块地图：token 主路径 + 偏移映射（与预览 DOM 同序）
+console.log('测试：DocumentBlockMap')
+const {
+  buildDocumentBlockMap,
+  buildTokenDocumentBlockMap,
+  offsetToBlockProgress,
+  offsetFromViewport,
+  splitMarkdownBlocks,
+} = await import('../src/lib/markdown-blocks.ts')
+const blockMd = [
+  '# 标题 A',
+  '',
+  '段落一内容。',
+  '',
+  '```js',
+  'const x = 1',
+  '```',
+  '',
+  '| a | b |',
+  '| --- | --- |',
+  '| 1 | 2 |',
+  '',
+  '结尾段落。',
+  '',
+].join('\n')
+const map = buildDocumentBlockMap(blockMd)
+check('token 地图 origin', map.origin === 'token')
+check('切出多块', map.blocks.length >= 4)
+check('首块 startLine=1', map.blocks[0]?.startLine === 1)
+check('首块含标题', map.blocks[0]?.text.includes('标题 A'))
+const midOffset = blockMd.indexOf('段落一')
+const midProg = offsetToBlockProgress(map, midOffset)
+check('offset 映射到段落块', midProg != null && midProg.index >= 1)
+const fenceOffset = blockMd.indexOf('```js')
+const fenceProg = offsetToBlockProgress(map, fenceOffset)
+check('围栏块独立', fenceProg != null && map.blocks[fenceProg.index].text.includes('```'))
+// viewport 往返
+if (midProg) {
+  const back = offsetFromViewport(map, midProg)
+  check('viewport→offset 落在段落内', back >= midOffset - 2 && back <= midOffset + 20)
+}
+const plain = splitMarkdownBlocks('无空行整篇')
+check('无空行仍成块', plain.length === 1 && plain[0].text.includes('无空行'))
+const tokenAgain = buildTokenDocumentBlockMap(blockMd)
+check('token 与 buildDocumentBlockMap 块数一致', tokenAgain.blocks.length === map.blocks.length)
+
+console.log('测试：token.map 顶层行号')
+const { extractTopLevelSourceLines } = await import('../src/lib/markdown.ts')
+const lines = extractTopLevelSourceLines(blockMd)
+check('token.map 产出顶层行', lines.length >= 3)
+check('首 token 行号为 1', lines[0]?.startLine === 1)
+// 关键：token 行列表与块地图同序同数（预览 1:1 前提）
+check('token 行数与块数一致', lines.length === map.blocks.length)
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`)
 process.exit(fail ? 1 : 0)

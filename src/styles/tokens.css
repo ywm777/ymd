@@ -88,6 +88,12 @@ body { position: relative; isolation: isolate; overflow: hidden; }
   backdrop-filter: blur(var(--panel-blur)) saturate(120%);
   contain: strict;
 }
+/* 中等/大文档：关掉全屏 blur，滚动时 WebView 合成压力骤降 */
+html[data-large-doc='1'] .app-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(248, 250, 252, 0.96);
+}
 .custom-background img,
 .custom-background video {
   position: absolute;
@@ -118,5 +124,7 @@ body { position: relative; isolation: isolate; overflow: hidden; }
   min-height: 0;
   padding: 0;
   gap: 0;
+  /* 标题栏下拉菜单可越过顶栏网格行，不被工作区层裁切 */
+  overflow: visible;
 }
 

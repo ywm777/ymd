@@ -13,7 +13,11 @@ import { createImportExportController, type ImportExportController } from '../fe
 import { createWorkspaceTreeController, type WorkspaceTreeController } from '../features/workspace-tree/controller'
 import { createMenusShortcutsController } from '../features/menus-shortcuts/controller'
 import { createEditorController, type EditorController } from '../features/editor/controller'
+import { createCm6EditorPort } from '../features/editor/cm6-editor-port'
+import type { EditorPort } from '../features/editor/editor-port'
 import { createLayoutController } from '../features/layout/controller'
+import { createViewportSyncController } from '../features/viewport-sync/controller'
+import { offsetToBlockProgress } from '../lib/markdown-blocks'
 
 export type AppRuntime = {
   session: DocumentSession
@@ -60,10 +64,28 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
   let importDroppedPath: (path: string) => Promise<void> = async () => {}
   let enhancePreviewTable: (table: HTMLTableElement, tableIndex: number) => void = () => {}
   let renderWorkspaceTree: () => void | Promise<void> = () => {}
+  // editorCtl 稍后赋值；keymap 通过闭包在按键时调用
+  let editorCtl!: EditorController
+
+  const editorPort: EditorPort = createCm6EditorPort({
+    parent: dom.editor,
+    keyHandlers: {
+      onEnter: () => editorCtl.continueMarkdownStructure(),
+      onTab: (shift) => {
+        if (shift) editorCtl.outdentSelection()
+        else editorCtl.indentOrInsert()
+        return true
+      },
+      onModI: () => {
+        editorCtl.wrapSelection('*')
+        return true
+      },
+    },
+  })
 
   const session = createDocumentSession(
     {
-      editor: dom.editor,
+      editor: editorPort,
       editorPanel: dom.editorPanel,
       inputEmptyState: dom.inputEmptyState,
       wordCountEl: dom.wordCountEl,
@@ -95,16 +117,20 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       setStatus,
       showToast,
       importDroppedPath: (path) => importDroppedPath(path),
+      // layoutCtl 稍后创建；闭包读取最新实现
+      applyExternalFileOpenLayout: () => applyExternalFileOpenLayout(),
       emitDocumentChanged: (payload) => events.emit('document:changed', payload),
       emitDocumentClosed: () => events.emit('document:closed'),
       emitSourceModeChanged: (payload) => events.emit('source-mode:changed', payload),
     },
   )
 
+  let applyExternalFileOpenLayout: () => void = () => {}
+
   const persistence = createPersistenceService({
     getCurrentFile: () => session.getCurrentFile(),
     getDraftFileName: () => session.getDraftFileName(),
-    getEditorValue: () => dom.editor.value,
+    getEditorValue: () => editorPort.getValue(),
     isSourceMode: () => session.isSourceModeActive(),
     setStatus,
     showToast,
@@ -112,6 +138,9 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
   schedulePersist = persistence.schedulePersist
   markDiskSaveBaseline = persistence.markDiskSaveBaseline
   cancelDiskSave = persistence.cancelDiskSave
+
+  // previewCtl 稍后创建；大纲跳转闭包读取最新 bridge
+  let scrollPreviewToOffset: (offset: number) => boolean = () => false
 
   const outlineCtl = createOutlineController(
     {
@@ -121,9 +150,11 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       outlineEmpty: dom.outlineEmpty,
     },
     {
-      editor: dom.editor,
+      editor: editorPort,
       isSourceModeActive: () => session.isSourceModeActive(),
       showToast,
+      isReadingMode: () => dom.workspace.classList.contains('editor-hidden'),
+      scrollPreviewToOffset: (offset) => scrollPreviewToOffset(offset),
     },
   )
 
@@ -146,7 +177,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       replaceAllBtn: dom.replaceAllBtn,
     },
     {
-      editor: dom.editor,
+      editor: editorPort,
       isSourceModeActive: () => session.isSourceModeActive(),
       showToast,
       applyEdit: (next, start, end) => editorCtl.applyEdit(next, start, end),
@@ -160,11 +191,19 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
   scheduleFindRefresh = findCtl.scheduleFindRefresh
   closeFindReplace = findCtl.closeFindReplace
 
+  // 先占位；ViewportSync / preview 几何就绪后接上
+  let invalidateScrollMetrics: () => void = () => {}
+
   const previewCtl = createPreviewController(
     { preview: dom.preview, rawOutput: dom.rawOutput },
     {
       getCurrentFile: () => session.getCurrentFile(),
       enhancePreviewTable: (table, index) => enhancePreviewTable(table, index),
+      onPreviewMetricsChanged: () => invalidateScrollMetrics(),
+      // ≥8KB 关行号/当前行高亮，大文档滚动更轻
+      onDocModeChanged: ({ medium, virtual }) => {
+        editorPort.setLightChrome(medium || virtual)
+      },
     },
   )
   clearPreviewImageCache = previewCtl.clearPreviewImageCache
@@ -173,7 +212,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
 
   const importExportCtl = createImportExportController(
     {
-      editor: dom.editor,
+      editor: editorPort,
       editorPanel: dom.editorPanel,
       inputDropOverlay: dom.inputDropOverlay,
       inputDropTitle: dom.inputDropTitle,
@@ -229,9 +268,9 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
   )
   renderWorkspaceTree = () => workspaceTreeCtl.renderWorkspaceTree()
 
-  const editorCtl = createEditorController(
+  editorCtl = createEditorController(
     {
-      editor: dom.editor,
+      editor: editorPort,
       preview: dom.preview,
       rawOutput: dom.rawOutput,
       editorContextMenu: dom.editorContextMenu,
@@ -248,8 +287,6 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       scheduleOutlineRefresh: () => scheduleOutlineRefresh(),
       scheduleFindRefresh: () => scheduleFindRefresh(),
       isFindOpen: () => !dom.findReplaceBar.hidden,
-      getUndoStack: () => session.getUndoStack(),
-      getMaxUndoSteps: () => session.getMaxUndoSteps(),
       showToast,
       appPrompt,
       closeSidebarContextMenu: () => workspaceTreeCtl.closeSidebarContextMenu(),
@@ -277,7 +314,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       quickExportMenu: dom.quickExportMenu,
       appearanceSettingsBtn: dom.appearanceSettingsBtn,
       appearanceDialog: dom.appearanceDialog,
-      editor: dom.editor,
+      editor: editorPort,
       preview: dom.preview,
       zoomLevelEl: dom.zoomLevelEl,
       findReplaceBar: dom.findReplaceBar,
@@ -290,18 +327,33 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       openFindReplace: (options) => findCtl.openFindReplace(options),
       closeFindReplace: () => findCtl.closeFindReplace(),
       toggleOutline: () => outlineCtl.toggleOutline(),
-      undoMarkdown: () => editorCtl.undoMarkdown(),
       toggleFileTree: () => layoutCtl.toggleFileTree(),
-      continueMarkdownStructure: () => editorCtl.continueMarkdownStructure(),
-      outdentSelection: () => editorCtl.outdentSelection(),
-      indentOrInsert: () => editorCtl.indentOrInsert(),
-      wrapSelection: (wrapper) => editorCtl.wrapSelection(wrapper),
     },
   )
 
+  const viewportSyncCtl = createViewportSyncController(
+    {
+      editor: editorPort,
+      preview: dom.preview,
+      workspace: dom.workspace,
+    },
+    {
+      isRestoringZoomScroll: () => menusCtl.isRestoringZoomScroll(),
+      previewBridge: {
+        getBlockMap: () => previewCtl.getBlockMap(),
+        viewportAtPreviewScroll: (scrollTop) => previewCtl.viewportAtPreviewScroll(scrollTop),
+        previewScrollForViewport: (viewport) => previewCtl.previewScrollForViewport(viewport),
+      },
+    },
+  )
+  invalidateScrollMetrics = () => {
+    previewCtl.invalidateGeometry()
+    viewportSyncCtl.invalidateMetrics()
+  }
+
   const layoutCtl = createLayoutController(
     {
-      editor: dom.editor,
+      editor: editorPort,
       preview: dom.preview,
       fileTreeToggleBtn: dom.fileTreeToggleBtn,
       workspace: dom.workspace,
@@ -311,11 +363,34 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       editorToggleLabel: dom.editorToggleLabel,
     },
     {
-      isRestoringZoomScroll: () => menusCtl.isRestoringZoomScroll(),
-      // 大文档关闭双向滚动同步，避免 scrollHeight 强制布局拖垮滚动
-      isLargeDocMode: () => previewCtl.isLargeDocMode(),
+      onLayoutMetricsChanged: () => invalidateScrollMetrics(),
     },
   )
+  applyExternalFileOpenLayout = layoutCtl.applyExternalFileOpenLayout
+
+  // 大纲 / 外部跳转：源码偏移 → DocumentViewport → 预览
+  scrollPreviewToOffset = (offset: number) => {
+    const map = previewCtl.getBlockMap()
+    if (!map || !map.blocks.length) return false
+    const prog = offsetToBlockProgress(map, offset)
+    if (!prog) return false
+    const target = previewCtl.previewScrollForViewport(prog)
+    if (!target.mapped) return false
+    dom.preview.scrollTop = Math.max(0, target.scrollTop - 12)
+    return true
+  }
+
+  // 预览内容变更后使同步几何失效
+  const baseRenderPreview = previewCtl.renderPreview
+  renderPreview = (value, options) => {
+    baseRenderPreview(value, options)
+    if (options?.immediate) invalidateScrollMetrics()
+  }
+  const baseSchedulePreviewRender = previewCtl.schedulePreviewRender
+  schedulePreviewRender = (value) => {
+    baseSchedulePreviewRender(value)
+    invalidateScrollMetrics()
+  }
 
   const appearanceCtl = createAppearanceController(
     {
@@ -368,6 +443,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
     editorCtl.setup()
     menusCtl.setup()
     layoutCtl.setup()
+    viewportSyncCtl.setup()
     appearanceCtl.setup()
   }
 

@@ -23,7 +23,7 @@ export type MenusShortcutsDom = {
   quickExportMenu: HTMLElement
   appearanceSettingsBtn: HTMLElement
   appearanceDialog: HTMLDialogElement
-  editor: HTMLTextAreaElement
+  editor: import('../editor/editor-port').EditorPort
   preview: HTMLElement
   zoomLevelEl: HTMLElement
   findReplaceBar: HTMLElement
@@ -37,12 +37,7 @@ export type MenusShortcutsDeps = {
   openFindReplace: (options?: { replace?: boolean }) => void
   closeFindReplace: () => void
   toggleOutline: () => void
-  undoMarkdown: () => boolean
   toggleFileTree: () => void
-  continueMarkdownStructure: () => boolean
-  outdentSelection: () => void
-  indentOrInsert: () => void
-  wrapSelection: (wrapper: string) => void
 }
 
 export type MenusShortcutsController = {
@@ -69,8 +64,14 @@ export function createMenusShortcutsController(
     return dom.conversionMenu.classList.contains('open')
   }
 
+  function setMenuOpen(el: HTMLElement, open: boolean) {
+    el.classList.toggle('open', open)
+    // 与 HTML hidden 属性同步：无完整 CSS 时浏览器默认 [hidden] 也会隐藏菜单
+    el.hidden = !open
+  }
+
   function toggleConversionMenu(open: boolean) {
-    dom.conversionMenu.classList.toggle('open', open)
+    setMenuOpen(dom.conversionMenu, open)
     dom.conversionBtn.setAttribute('aria-expanded', String(open))
   }
 
@@ -79,7 +80,7 @@ export function createMenusShortcutsController(
   }
 
   function toggleQuickExportMenu(open: boolean) {
-    dom.quickExportMenu.classList.toggle('open', open)
+    setMenuOpen(dom.quickExportMenu, open)
     dom.quickExportBtn.setAttribute('aria-expanded', String(open))
   }
 
@@ -88,7 +89,7 @@ export function createMenusShortcutsController(
   }
 
   function toggleFileMenu(open: boolean) {
-    dom.fileMenu.classList.toggle('open', open)
+    setMenuOpen(dom.fileMenu, open)
     dom.fileBtn.setAttribute('aria-expanded', String(open))
     if (!open) {
       dom.recentFilesList.hidden = true
@@ -101,13 +102,13 @@ export function createMenusShortcutsController(
   }
 
   function toggleSettingsMenu(open: boolean) {
-    dom.settingsMenu.classList.toggle('open', open)
+    setMenuOpen(dom.settingsMenu, open)
     dom.settingsBtn.setAttribute('aria-expanded', String(open))
   }
 
-  function scrollProgress(element: HTMLElement) {
-    const range = element.scrollHeight - element.clientHeight
-    return range > 0 ? element.scrollTop / range : 0
+  function scrollProgress(scrollTop: number, scrollHeight: number, clientHeight: number) {
+    const range = scrollHeight - clientHeight
+    return range > 0 ? scrollTop / range : 0
   }
 
   function setContentZoom(nextZoom: number) {
@@ -118,8 +119,16 @@ export function createMenusShortcutsController(
       return
     }
 
-    const editorProgress = scrollProgress(dom.editor)
-    const previewProgress = scrollProgress(dom.preview)
+    const editorProgress = scrollProgress(
+      dom.editor.getScrollTop(),
+      dom.editor.getScrollHeight(),
+      dom.editor.getClientHeight(),
+    )
+    const previewProgress = scrollProgress(
+      dom.preview.scrollTop,
+      dom.preview.scrollHeight,
+      dom.preview.clientHeight,
+    )
     contentZoom = clamped
     restoringZoomScroll = true
     document.documentElement.style.setProperty('--content-scale', String(contentZoom / 100))
@@ -127,7 +136,9 @@ export function createMenusShortcutsController(
     dom.zoomLevelEl.setAttribute('aria-label', `内容显示比例 ${contentZoom}%`)
 
     requestAnimationFrame(() => {
-      dom.editor.scrollTop = editorProgress * Math.max(0, dom.editor.scrollHeight - dom.editor.clientHeight)
+      dom.editor.setScrollTop(
+        editorProgress * Math.max(0, dom.editor.getScrollHeight() - dom.editor.getClientHeight()),
+      )
       dom.preview.scrollTop = previewProgress * Math.max(0, dom.preview.scrollHeight - dom.preview.clientHeight)
       requestAnimationFrame(() => { restoringZoomScroll = false })
     })
@@ -234,25 +245,8 @@ export function createMenusShortcutsController(
       })
     })
 
-    dom.editor.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && deps.continueMarkdownStructure()) {
-        e.preventDefault()
-        return
-      }
-      // Tab 不带 Ctrl/Meta，必须单独、优先处理，否则会被默认行为（跳走焦点）吃掉
-      if (e.key === 'Tab') {
-        e.preventDefault()
-        if (e.shiftKey) deps.outdentSelection()
-        else deps.indentOrInsert()
-        return
-      }
-      if (!(e.ctrlKey || e.metaKey)) return
-      const key = e.key.toLowerCase()
-      if (key === 'i') {
-        e.preventDefault()
-        deps.wrapSelection('*')
-      }
-    })
+    // Enter / Tab / Ctrl+I 已迁入 CodeMirror keymap（cm6-editor-port）
+    // Ctrl+Z 使用 CM6 history，不再拦截
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -285,10 +279,6 @@ export function createMenusShortcutsController(
         return
       }
 
-      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && deps.undoMarkdown()) {
-        e.preventDefault()
-        return
-      }
       if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault()
         deps.toggleFileTree()

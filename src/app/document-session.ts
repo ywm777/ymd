@@ -18,9 +18,10 @@ import {
   type SourceDocumentKind,
 } from '../core/document'
 import { importFileKind } from '../core/file-kinds'
+import type { EditorPort } from '../features/editor/editor-port'
 
 export type DocumentSessionDom = {
-  editor: HTMLTextAreaElement
+  editor: EditorPort
   editorPanel: HTMLElement
   inputEmptyState: HTMLElement
   wordCountEl: HTMLElement
@@ -53,6 +54,11 @@ export type DocumentSessionDeps = {
   setStatus: (msg: string) => void
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
   importDroppedPath: (path: string) => Promise<void>
+  /**
+   * 系统「打开方式 / 双击文件」进入时应用文档优先布局
+   * （收起文件树、退出阅读模式等；由 layout 实现）
+   */
+  applyExternalFileOpenLayout?: () => void
   /** 文档正文变更（全量替换 / 编辑） */
   emitDocumentChanged?: (payload: { text: string; immediate?: boolean }) => void
   /** 关闭当前文档 */
@@ -68,8 +74,6 @@ export type DocumentSession = {
   getCurrentFile: () => string | null
   getDraftFileName: () => string
   getSourceDocument: () => SourceDocument | null
-  getUndoStack: () => Array<{ value: string; start: number; end: number }>
-  getMaxUndoSteps: () => number
   draftSaveFileName: () => string
   setDraftFileName: (value: string) => void
   syncWindowDocumentTitle: () => void
@@ -94,13 +98,13 @@ export type DocumentSession = {
   setOutputView: (view: 'preview' | 'source') => void
   restoreSession: () => Promise<string | null>
   initLaunchOrSession: () => Promise<void>
+  /** 外部再次请求打开文件（单实例二次启动） */
+  openExternalFile: (path: string) => Promise<void>
   updateSourceDocumentPath: (path: string, name: string) => void
   setupTitleEditing: () => void
   setupOutputView: () => void
   setupConvertButton: () => void
 }
-
-const MAX_UNDO_STEPS = 100
 
 export function createDocumentSession(
   dom: DocumentSessionDom,
@@ -111,7 +115,6 @@ export function createDocumentSession(
   let currentFile: string | null = doc.currentFile
   let draftFileName = doc.draftFileName
   let sourceDocument: SourceDocument | null = doc.sourceDocument
-  const undoStack = doc.undoStack
 
   function draftSaveFileName() {
     return buildDraftSaveFileName(draftFileName)
@@ -129,7 +132,7 @@ export function createDocumentSession(
       if (sourceDocument.path) return fileNameFromPath(sourceDocument.path)
       if (sourceDocument.name) return sourceDocument.name
     }
-    const hasDraftContent = Boolean((dom.editor?.value ?? markdown ?? '').trim())
+    const hasDraftContent = Boolean((dom.editor?.getValue() ?? markdown ?? '').trim())
     if (hasDraftContent) return draftFileName || '新建文件'
     return ''
   }
@@ -243,7 +246,7 @@ export function createDocumentSession(
   }
 
   function updateCount(options: { immediate?: boolean } = {}) {
-    const raw = dom.editor.value
+    const raw = dom.editor.getValue()
     const text = raw.trim()
     const empty = text.length === 0 && !sourceDocument
     dom.editorPanel.classList.toggle('is-editor-empty', empty)
@@ -276,7 +279,7 @@ export function createDocumentSession(
     if (wordCountTimer) clearTimeout(wordCountTimer)
     wordCountTimer = setTimeout(() => {
       wordCountTimer = null
-      const latest = dom.editor.value.trim()
+      const latest = dom.editor.getValue().trim()
       lastWordCountText = latest
       if (!latest) {
         dom.wordCountEl.textContent = '0 字'
@@ -286,26 +289,40 @@ export function createDocumentSession(
     }, 180)
   }
 
+  /** 载入/转换后强制回到文首 */
+  function resetEditorPreviewToTop() {
+    dom.editor.setSelection(0, 0, { focus: false })
+    dom.editor.setScrollTop(0)
+    dom.preview.scrollTop = 0
+    requestAnimationFrame(() => {
+      dom.editor.setScrollTop(0)
+      dom.preview.scrollTop = 0
+      requestAnimationFrame(() => {
+        dom.editor.setScrollTop(0)
+        dom.preview.scrollTop = 0
+      })
+    })
+  }
+
   function setMarkdown(value: string) {
-    undoStack.length = 0
     markdown = value
     doc.text = value
-    dom.editor.value = value
-    // 大文档：预览走虚拟窗口（controller 内处理）；大纲延后，避免打开时双倍全量扫描
+    // 不进 history：打开/导入不是用户编辑
+    dom.editor.setValue(value, { scroll: 'top', select: 'start' })
     deps.renderPreview(value, { immediate: true })
+    resetEditorPreviewToTop()
     updateCount({ immediate: value.length < 20_000 })
     if (currentFile) deps.markDiskSaveBaseline(currentFile, value)
     deps.schedulePersist()
-    if (value.length >= 16_000) deps.scheduleOutlineRefresh()
+    if (value.length >= 8_000) deps.scheduleOutlineRefresh()
     else deps.refreshOutline()
     if (!dom.findReplaceBar.hidden) deps.refreshFindMatches({ keepIndex: false })
     deps.emitDocumentChanged?.({ text: value, immediate: true })
   }
 
   function renderOnly(options: { immediate?: boolean } = {}) {
-    markdown = dom.editor.value
+    markdown = dom.editor.getValue()
     doc.text = markdown
-    // 原文视图隐藏时不必写大字符串到 rawOutput
     if (!dom.rawOutput.hidden) dom.rawOutput.textContent = markdown
     updateCount({ immediate: options.immediate })
     if (!currentFile && !sourceDocument?.path) syncWindowDocumentTitle()
@@ -358,7 +375,9 @@ export function createDocumentSession(
     }
     const label = sourceKindLabel(sourceDocument.kind)
     clearSourceDocument()
-    dom.editor.focus()
+    resetEditorPreviewToTop()
+    dom.editor.focus({ preventScroll: true })
+    resetEditorPreviewToTop()
     deps.setStatus('已转为 Markdown，可继续编辑')
     deps.showToast(`已从 ${label} 转为 Markdown`, 'success')
   }
@@ -387,7 +406,10 @@ export function createDocumentSession(
     syncWindowDocumentTitle()
     setMarkdown(options.markdown)
     dom.sourceViewContent.innerHTML = sanitizeHtml(options.html)
+    // 原文视图滚动容器是 .source-view，导入后也应回到顶部
+    dom.sourceView.scrollTop = 0
     syncSourceModeUi()
+    resetEditorPreviewToTop()
     if (options.statusMessage) deps.setStatus(options.statusMessage)
     if (options.toastMessage) deps.showToast(options.toastMessage, 'success')
   }
@@ -397,7 +419,7 @@ export function createDocumentSession(
     dom.preview.hidden = !showPreview
     dom.rawOutput.hidden = showPreview
     // 切到原文时再同步内容，避免预览模式下双份大文本
-    if (!showPreview) dom.rawOutput.textContent = dom.editor.value
+    if (!showPreview) dom.rawOutput.textContent = dom.editor.getValue()
     else if (dom.rawOutput.textContent && dom.rawOutput.textContent.length > 20_000) {
       // 回到预览后释放大文本节点，降低内存与滚动压力
       dom.rawOutput.textContent = ''
@@ -457,25 +479,51 @@ export function createDocumentSession(
     return null
   }
 
+  /** 带文件启动后的统一收尾：文档布局 + 文首 + 焦点编辑区 */
+  function finishExternalFileOpen() {
+    deps.applyExternalFileOpenLayout?.()
+    deps.closeFindReplace()
+    if (deps.isOutlineVisible()) {
+      // 大纲偏好保留；不因关联打开强行关掉
+    }
+    resetEditorPreviewToTop()
+    // 双 rAF 后再 focus，避免与 setValue scroll top 抢滚动
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        resetEditorPreviewToTop()
+        dom.editor.setSelection(0, 0, { focus: true, scrollIntoView: false })
+        dom.editor.focus({ preventScroll: true })
+      })
+    })
+  }
+
+  /** 打开外部传入路径（启动参数 / 单实例二次打开） */
+  async function openExternalFile(path: string) {
+    const kind = importFileKind(path)
+    if (kind === 'docx' || kind === 'xlsx') {
+      await deps.importDroppedPath(path)
+      finishExternalFileOpen()
+      return
+    }
+    const text = await readTextFile(path)
+    clearSourceDocument()
+    setCurrentFile(path)
+    setMarkdown(text)
+    finishExternalFileOpen()
+    deps.setStatus(`已打开 ${currentFile}`)
+  }
+
   async function initLaunchOrSession() {
     try {
       const launchFile = await getLaunchFile()
       if (launchFile) {
-        const kind = importFileKind(launchFile)
-        if (kind === 'docx' || kind === 'xlsx') {
-          await deps.importDroppedPath(launchFile)
-          return
-        }
-        const text = await readTextFile(launchFile)
-        clearSourceDocument()
-        setCurrentFile(launchFile)
-        setMarkdown(text)
-        deps.setStatus(`已打开 ${currentFile}`)
+        await openExternalFile(launchFile)
         return
       }
     } catch (err) {
       deps.setStatus(`打开传入文件失败：${errMsg(err)}`)
     }
+    // 冷启动（点图标）：恢复会话/草稿，保留文件树与工程偏好
     const restored = await restoreSession()
     clearSourceDocument()
     deps.setStatus(restored || '就绪')
@@ -544,8 +592,6 @@ export function createDocumentSession(
     getCurrentFile: () => currentFile,
     getDraftFileName: () => draftFileName,
     getSourceDocument: () => sourceDocument,
-    getUndoStack: () => undoStack,
-    getMaxUndoSteps: () => MAX_UNDO_STEPS,
     draftSaveFileName,
     setDraftFileName,
     syncWindowDocumentTitle,
@@ -562,6 +608,7 @@ export function createDocumentSession(
     setOutputView,
     restoreSession,
     initLaunchOrSession,
+    openExternalFile,
     updateSourceDocumentPath,
     setupTitleEditing,
     setupOutputView,

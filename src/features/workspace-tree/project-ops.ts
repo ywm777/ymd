@@ -171,6 +171,7 @@ export function createProjectOps(options: {
   async function restoreActiveProject() {
     const projects = loadProjects()
     if (!projects.length) {
+      // 首次启动：不自动关联桌面或任何用户目录，等用户手动点「关联」
       await renderWorkspaceTree()
       return
     }

@@ -1,7 +1,8 @@
-/** 大纲导航：解析标题、列表渲染、跳转与显隐 */
+/** 大纲导航：解析标题、列表渲染、跳转与显隐（经 EditorPort） */
 
 import { parseMarkdownOutline, type OutlineHeading } from '../../lib/markdown-outline'
 import { isOutlineVisiblePref, setOutlineVisiblePref } from '../../core/layout'
+import type { EditorPort } from '../editor/editor-port'
 
 export type OutlineDom = {
   outlineToggleBtn: HTMLButtonElement
@@ -11,9 +12,16 @@ export type OutlineDom = {
 }
 
 export type OutlineDeps = {
-  editor: HTMLTextAreaElement
+  editor: EditorPort
   isSourceModeActive: () => boolean
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
+  /**
+   * 阅读模式（编辑区隐藏）时：把预览滚到对应源码偏移。
+   * 返回 true 表示已处理预览侧。
+   */
+  scrollPreviewToOffset?: (offset: number) => boolean
+  /** 是否处于阅读模式 */
+  isReadingMode?: () => boolean
 }
 
 export type OutlineController = {
@@ -32,16 +40,18 @@ const OUTLINE_LARGE_CHARS = 40_000
 const OUTLINE_ACTIVE_SCROLL_MS = 80
 
 export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): OutlineController {
+  const editor = deps.editor
   let outlineHeadings: OutlineHeading[] = []
   let outlineActiveIndex = -1
   let outlineRefreshTimer: ReturnType<typeof setTimeout> | null = null
   let outlineActiveTimer: ReturnType<typeof setTimeout> | null = null
   let outlineVisible = false
   let lastOutlineSource: string | null = null
+  let unsubSel: (() => void) | null = null
 
   function scheduleOutlineRefresh() {
     if (outlineRefreshTimer) clearTimeout(outlineRefreshTimer)
-    const delay = deps.editor.value.length >= OUTLINE_LARGE_CHARS
+    const delay = editor.getValue().length >= OUTLINE_LARGE_CHARS
       ? OUTLINE_REFRESH_LARGE_MS
       : OUTLINE_REFRESH_MS
     outlineRefreshTimer = setTimeout(() => {
@@ -73,10 +83,9 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
     }
   }
 
-  /** 仅根据光标/滚动位置更新高亮，不重解析全文 */
   function updateOutlineActiveOnly() {
     if (!outlineVisible || !outlineHeadings.length) return
-    const caret = deps.editor.selectionStart ?? 0
+    const caret = editor.getSelection().start
     paintActiveIndex(findActiveIndex(caret))
   }
 
@@ -90,15 +99,14 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
   }
 
   function refreshOutline() {
-    const source = deps.editor.value
-    // 正文未变时只刷新活动项，避免滚动/点击触发全量重建
+    const source = editor.getValue()
     if (source === lastOutlineSource && outlineHeadings.length >= 0 && dom.outlineList.childElementCount > 0) {
       updateOutlineActiveOnly()
       return
     }
     lastOutlineSource = source
     outlineHeadings = parseMarkdownOutline(source)
-    const caret = deps.editor.selectionStart ?? 0
+    const caret = editor.getSelection().start
     outlineActiveIndex = findActiveIndex(caret)
 
     dom.outlineEmpty.hidden = outlineHeadings.length > 0
@@ -122,12 +130,21 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
     const heading = outlineHeadings[index]
     if (!heading) return
     paintActiveIndex(index)
-    deps.editor.focus()
-    deps.editor.setSelectionRange(heading.start, heading.end)
-    // 把选中行滚到编辑区中部附近
-    const lineHeight = Number.parseFloat(getComputedStyle(deps.editor).lineHeight) || 24
-    const approxTop = heading.line * lineHeight - deps.editor.clientHeight * 0.3
-    deps.editor.scrollTop = Math.max(0, approxTop)
+    const reading = deps.isReadingMode?.() ?? false
+    if (reading) {
+      // 阅读模式：只滚预览锚点
+      const ok = deps.scrollPreviewToOffset?.(heading.start)
+      if (!ok) {
+        // 回退：仍尝试编辑侧（用户退出阅读后位置正确）
+        editor.setSelection(heading.start, heading.end, { focus: false, scrollIntoView: false })
+        editor.scrollToOffset(heading.start)
+      }
+      return
+    }
+    editor.setSelection(heading.start, heading.end, { focus: true, scrollIntoView: false })
+    editor.scrollToOffset(heading.start)
+    // 分屏时顺带对齐预览（有 bridge 时）
+    deps.scrollPreviewToOffset?.(heading.start)
   }
 
   function setOutlineVisible(visible: boolean) {
@@ -140,15 +157,7 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
     } catch {
       // ignore
     }
-    // 展开时强制用当前编辑器内容重算，避免空白/过期列表
-    if (visible) {
-      if (outlineRefreshTimer) {
-        clearTimeout(outlineRefreshTimer)
-        outlineRefreshTimer = null
-      }
-      lastOutlineSource = null
-      refreshOutline()
-    }
+    if (visible) refreshOutline()
   }
 
   function toggleOutline() {
@@ -168,22 +177,15 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
       if (Number.isFinite(index)) jumpToOutlineHeading(index)
     })
 
-    deps.editor.addEventListener('keyup', () => {
+    unsubSel = editor.onSelectionChange(() => {
       if (outlineVisible) scheduleOutlineActiveUpdate()
     })
-    deps.editor.addEventListener('click', () => {
-      if (outlineVisible) scheduleOutlineActiveUpdate()
-    })
-    // 滚动只更新活动高亮，绝不重解析大文件
-    deps.editor.addEventListener('scroll', () => {
-      if (outlineVisible) scheduleOutlineActiveUpdate()
-    }, { passive: true })
+    // 不在 scroll 上更新大纲（长文档掉帧）
 
-    // 默认隐藏大纲；仅当用户曾展开并写入 false 时恢复显示
     const restoreOutline = isOutlineVisiblePref()
     setOutlineVisible(restoreOutline)
-    // 即使默认隐藏也先解析一次，打开面板时立刻有内容
     if (!restoreOutline) refreshOutline()
+    void unsubSel
   }
 
   return {

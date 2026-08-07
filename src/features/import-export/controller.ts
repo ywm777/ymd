@@ -22,8 +22,10 @@ import {
   errMsg,
 } from '../../services/fs'
 
+import type { EditorPort } from '../editor/editor-port'
+
 export type ImportExportDom = {
-  editor: HTMLTextAreaElement
+  editor: EditorPort
   editorPanel: HTMLElement
   inputDropOverlay: HTMLElement
   inputDropTitle: HTMLElement
@@ -260,7 +262,7 @@ export function createImportExportController(
     if (!target) return
     try {
       // 以编辑器最新内容为准（markdown 变量可能略滞后）
-      const value = dom.editor.value
+      const value = dom.editor.getValue()
       deps.syncEditorMarkdown(value)
       await writeTextFile(target, value)
       // 保存为 .md 后进入普通 Markdown 编辑态
@@ -283,7 +285,7 @@ export function createImportExportController(
     )
     if (!target) return
     try {
-      const value = dom.editor.value
+      const value = dom.editor.getValue()
       deps.syncEditorMarkdown(value)
       await writeTextFile(target, value)
       deps.clearSourceDocument()
@@ -394,7 +396,7 @@ export function createImportExportController(
     if (!target) return
     deps.setBusy(true, '正在导出当前内容…')
     try {
-      await writeTextFile(target, dom.editor.value)
+      await writeTextFile(target, dom.editor.getValue())
       deps.setStatus(`已导出 Markdown 到 ${target}`)
       deps.showToast('当前内容已导出为 Markdown', 'success')
     } catch (err) {
@@ -416,7 +418,7 @@ export function createImportExportController(
       const title = currentFile
         ? fileNameFromPath(currentFile).replace(/\.[^.]+$/, '')
         : 'MarkFlow 导出文档'
-      await writeTextFile(target, buildHtmlDocument(dom.editor.value, title))
+      await writeTextFile(target, buildHtmlDocument(dom.editor.getValue(), title))
       deps.setStatus(`已导出 HTML 到 ${target}`)
       deps.showToast('当前内容已导出为 HTML', 'success')
     } catch (err) {
@@ -434,7 +436,7 @@ export function createImportExportController(
     if (!target) return
     deps.setBusy(true, '正在导出当前内容…')
     try {
-      const blob = await markdownToDocxBlob(dom.editor.value)
+      const blob = await markdownToDocxBlob(dom.editor.getValue())
       await writeBytesFile(target, new Uint8Array(await blob.arrayBuffer()))
       deps.setStatus(`已导出 Word 到 ${target}`)
       deps.showToast('当前内容已导出为 Word', 'success')

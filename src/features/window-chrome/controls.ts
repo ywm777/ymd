@@ -1,7 +1,8 @@
-/** 无边框窗口：拖动、最大化、最小化、关闭 */
+/** 无边框窗口：拖动、最大化、最小化、关闭 + 尺寸记忆 */
 
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { setupWindowGeometryPersistence } from './geometry'
 
 export type WindowChromeDom = {
   windowTitlebar: HTMLElement
@@ -57,4 +58,5 @@ export function setupCustomWindowControls(dom: WindowChromeDom) {
 
   void syncMaximizeState()
   void appWindow.onResized(() => { void syncMaximizeState() })
+  setupWindowGeometryPersistence()
 }

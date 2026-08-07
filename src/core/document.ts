@@ -1,4 +1,4 @@
-/** 文档身份：正文、绑定路径、草稿名、Office 源态、撤销（领域状态） */
+/** 文档身份：正文、绑定路径、草稿名、Office 源态（领域状态；撤销由编辑器 history 负责） */
 
 export type SourceDocumentKind = 'docx' | 'xlsx'
 
@@ -9,14 +9,7 @@ export interface SourceDocument {
   html: string
 }
 
-export interface UndoEntry {
-  value: string
-  start: number
-  end: number
-}
-
 export const DEFAULT_DRAFT_FILE_NAME = '新建文件'
-export const MAX_UNDO_STEPS = 100
 
 export function normalizeDraftFileName(value: string): string {
   const normalized = value
@@ -44,7 +37,6 @@ export class DocumentModel {
   currentFile: string | null = null
   draftFileName = DEFAULT_DRAFT_FILE_NAME
   sourceDocument: SourceDocument | null = null
-  readonly undoStack: UndoEntry[] = []
 
   get isSourceMode(): boolean {
     return this.sourceDocument != null
@@ -63,20 +55,6 @@ export class DocumentModel {
     this.draftFileName = DEFAULT_DRAFT_FILE_NAME
   }
 
-  clearUndo() {
-    this.undoStack.length = 0
-  }
-
-  pushUndo(entry: UndoEntry) {
-    if (this.undoStack.at(-1)?.value === entry.value) return
-    this.undoStack.push(entry)
-    if (this.undoStack.length > MAX_UNDO_STEPS) this.undoStack.shift()
-  }
-
-  popUndo(): UndoEntry | undefined {
-    return this.undoStack.pop()
-  }
-
   setSourceDocument(doc: SourceDocument | null) {
     this.sourceDocument = doc
   }
@@ -90,9 +68,7 @@ export class DocumentModel {
    */
   bindFile(path: string | null) {
     this.currentFile = path
-    if (path) {
-      // 文件名由调用方 setDraft 更稳妥（需要 path 工具）；此处仅清路径时重置草稿名
-    } else {
+    if (!path) {
       this.draftFileName = DEFAULT_DRAFT_FILE_NAME
     }
   }

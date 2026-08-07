@@ -20,9 +20,10 @@ import {
   tableCellMarkdown,
 } from '../../lib/markdown-tables'
 import { errMsg } from '../../services/fs'
+import type { EditorPort } from './editor-port'
 
 export type EditorDom = {
-  editor: HTMLTextAreaElement
+  editor: EditorPort
   preview: HTMLElement
   rawOutput: HTMLElement
   editorContextMenu: HTMLElement
@@ -40,8 +41,6 @@ export type EditorDeps = {
   scheduleOutlineRefresh: () => void
   scheduleFindRefresh: () => void
   isFindOpen: () => boolean
-  getUndoStack: () => Array<{ value: string; start: number; end: number }>
-  getMaxUndoSteps: () => number
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
   appPrompt: (
     message: string,
@@ -67,8 +66,6 @@ export type EditorController = {
   indentOrInsert: () => void
   outdentSelection: () => void
   continueMarkdownStructure: () => boolean
-  recordUndoState: () => void
-  undoMarkdown: () => boolean
   handleToolbar: (action: string) => void
   enhancePreviewTable: (table: HTMLTableElement, tableIndex: number) => void
   closeEditorContextMenu: () => void
@@ -83,40 +80,33 @@ export function createEditorController(
   dom: EditorDom,
   deps: EditorDeps,
 ): EditorController {
+  const editor = dom.editor
   let contextSelection: { start: number; end: number } | null = null
   let pendingContextSelection: { start: number; end: number } | null = null
   let lastNonEmptySelection: { start: number; end: number } | null = null
   let writingPreviewTable = false
+  let unsubChange: (() => void) | null = null
+  let unsubSel: (() => void) | null = null
+  let unsubScroll: (() => void) | null = null
 
   function getSelection() {
+    const sel = editor.getSelection()
     return {
-      text: dom.editor.value,
-      start: dom.editor.selectionStart ?? 0,
-      end: dom.editor.selectionEnd ?? 0,
+      text: editor.getValue(),
+      start: sel.start,
+      end: sel.end,
     }
   }
 
-  function recordUndoState() {
-    const undoStack = deps.getUndoStack()
-    const value = dom.editor.value
-    if (undoStack.at(-1)?.value === value) return
-    undoStack.push({
-      value,
-      start: dom.editor.selectionStart ?? value.length,
-      end: dom.editor.selectionEnd ?? value.length,
-    })
-    if (undoStack.length > deps.getMaxUndoSteps()) undoStack.shift()
-  }
-
   function applyEdit(next: string, start: number, end: number) {
-    if (next === dom.editor.value) return
-    recordUndoState()
-    dom.editor.value = next
+    if (next === editor.getValue()) {
+      editor.setSelection(start, end, { focus: true, scrollIntoView: true })
+      return
+    }
+    editor.applyEdit(next, start, end)
     deps.setMarkdownState(next)
-    dom.editor.focus()
-    dom.editor.setSelectionRange(start, end)
-    // 大文档工具栏编辑也走防抖预览，避免每次插入都同步重切整篇
-    deps.renderOnly({ immediate: next.length < 16_000 })
+    // 中等文档工具栏编辑走防抖预览，避免同步整篇渲染卡住输入
+    deps.renderOnly({ immediate: next.length < 8_000 })
   }
 
   function wrapSelection(wrapper: string) {
@@ -162,17 +152,6 @@ export function createEditorController(
     return true
   }
 
-  function undoMarkdown() {
-    const previous = deps.getUndoStack().pop()
-    if (!previous) return false
-    dom.editor.value = previous.value
-    deps.setMarkdownState(previous.value)
-    dom.editor.setSelectionRange(previous.start, previous.end)
-    deps.renderOnly({ immediate: true })
-    deps.showToast('已撤回', 'info')
-    return true
-  }
-
   function handleToolbar(action: string) {
     if (deps.isSourceModeActive()) {
       deps.showToast('当前为 Word/Excel 原文展示，不可直接编辑', 'info')
@@ -210,8 +189,9 @@ export function createEditorController(
   function writeMarkdownTable(tableIndex: number, mutate: (rows: string[][], divider: string[]) => void) {
     if (writingPreviewTable) return
     writingPreviewTable = true
-    const lines = dom.editor.value.split('\n')
-    const table = findMarkdownTables(dom.editor.value)[tableIndex]
+    const value = editor.getValue()
+    const lines = value.split('\n')
+    const table = findMarkdownTables(value)[tableIndex]
     if (!table) {
       writingPreviewTable = false
       return
@@ -227,9 +207,9 @@ export function createEditorController(
       const nextTable = [format(rows[0]), format(divider), ...rows.slice(1).map(format)]
       lines.splice(table.start, table.end - table.start + 1, ...nextTable)
       const next = lines.join('\n')
-      if (next === dom.editor.value) return
-      recordUndoState()
-      dom.editor.value = next
+      if (next === value) return
+      const sel = editor.getSelection()
+      editor.applyEdit(next, sel.start, sel.end)
       deps.setMarkdownState(next)
       deps.renderPreview(next, { immediate: true })
       deps.updateCount()
@@ -262,41 +242,29 @@ export function createEditorController(
   }
 
   function enhancePreviewTable(table: HTMLTableElement, tableIndex: number) {
+    if (table.closest('.preview-table-editor')) return
+    const cells = table.querySelectorAll('th, td').length
+    if (cells > 120 || table.rows.length > 40) {
+      const wrapper = document.createElement('div')
+      wrapper.className = 'preview-table-editor is-readonly-table'
+      table.before(wrapper)
+      wrapper.append(table)
+      return
+    }
+
     const wrapper = document.createElement('div')
     wrapper.className = 'preview-table-editor'
     table.before(wrapper)
     wrapper.append(table)
 
-    const cells = table.querySelectorAll<HTMLTableCellElement>('th, td')
-    // 大表格不挂逐格编辑监听，避免滚到密集表格时主线程卡死；仍保留只读预览
-    const largeTable = cells.length > 120 || table.rows.length > 40
-    if (largeTable) {
-      wrapper.classList.add('is-readonly-table')
-      return
-    }
-
-    cells.forEach((cell) => {
-      const row = (cell.closest('tr') as HTMLTableRowElement | null)?.rowIndex ?? 0
-      const column = cell.cellIndex
-      cell.contentEditable = 'plaintext-only'
+    table.querySelectorAll<HTMLTableCellElement>('th, td').forEach((cell) => {
+      cell.contentEditable = 'true'
       cell.spellcheck = false
-      cell.addEventListener('focus', () => { cell.dataset.beforeEdit = cell.textContent || '' })
-      cell.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault()
-          cell.blur()
-        }
-        if (event.key === 'Escape') {
-          cell.textContent = cell.dataset.beforeEdit || ''
-          cell.blur()
-        }
-      })
       cell.addEventListener('blur', () => {
-        const beforeEdit = cell.dataset.beforeEdit
-        delete cell.dataset.beforeEdit
-        if (beforeEdit === undefined) return
-        const value = (cell.textContent || '').replace(/\s+/g, ' ').trim()
-        if (value !== beforeEdit) {
+        const row = cell.parentElement instanceof HTMLTableRowElement ? cell.parentElement.rowIndex : -1
+        const column = cell.cellIndex
+        const value = cell.textContent ?? ''
+        if (row >= 0 && column >= 0) {
           writeMarkdownTable(tableIndex, (rows) => { rows[row][column] = value })
         }
       })
@@ -338,13 +306,14 @@ export function createEditorController(
 
   function restoreContextSelection() {
     if (!contextSelection) return
-    const start = Math.min(contextSelection.start, dom.editor.value.length)
-    const end = Math.min(contextSelection.end, dom.editor.value.length)
-    dom.editor.focus()
-    dom.editor.setSelectionRange(start, end)
+    const len = editor.getValue().length
+    const start = Math.min(contextSelection.start, len)
+    const end = Math.min(contextSelection.end, len)
+    editor.setSelection(start, end, { focus: true })
   }
 
   function closeEditorContextMenu() {
+    if (dom.editorContextMenu.hidden) return
     dom.editorContextMenu.hidden = true
     dom.editorContextMenu.classList.remove('opens-left')
     dom.contextSubmenuTriggers.forEach((trigger) => {
@@ -377,10 +346,7 @@ export function createEditorController(
 
   function openEditorContextMenu(event: MouseEvent) {
     deps.closeSidebarContextMenu()
-    const currentSelection = {
-      start: dom.editor.selectionStart ?? 0,
-      end: dom.editor.selectionEnd ?? 0,
-    }
+    const currentSelection = editor.getSelection()
     contextSelection = pendingContextSelection
       ?? (currentSelection.start !== currentSelection.end ? currentSelection : lastNonEmptySelection)
       ?? currentSelection
@@ -420,7 +386,7 @@ export function createEditorController(
   }
 
   function clearEditor() {
-    const hadContent = Boolean(dom.editor.value) || deps.hasSourceDocument() || Boolean(deps.getCurrentFile())
+    const hadContent = Boolean(editor.getValue()) || deps.hasSourceDocument() || Boolean(deps.getCurrentFile())
     if (!hadContent) {
       deps.syncWindowDocumentTitle()
       deps.showToast('内容已经是空的', 'info')
@@ -476,29 +442,25 @@ export function createEditorController(
       btn.addEventListener('click', () => handleToolbar(btn.dataset.action!))
     })
 
-    dom.editor.addEventListener('beforeinput', (event) => {
-      if (!event.inputType.startsWith('history')) recordUndoState()
-    })
-    dom.editor.addEventListener('input', () => {
+    unsubChange = editor.onChange(() => {
       lastNonEmptySelection = null
       deps.renderOnly()
     })
-    dom.editor.addEventListener('select', () => {
-      const start = dom.editor.selectionStart ?? 0
-      const end = dom.editor.selectionEnd ?? 0
-      if (start !== end) lastNonEmptySelection = { start, end }
+    unsubSel = editor.onSelectionChange((sel) => {
+      if (sel.start !== sel.end) lastNonEmptySelection = { start: sel.start, end: sel.end }
     })
-    dom.editor.addEventListener('pointerdown', (event) => {
+    unsubScroll = editor.onScroll(() => {
+      closeEditorContextMenu()
+    })
+
+    editor.host.addEventListener('pointerdown', (event) => {
       if (event.button !== 2) {
         lastNonEmptySelection = null
         return
       }
-      pendingContextSelection = {
-        start: dom.editor.selectionStart ?? 0,
-        end: dom.editor.selectionEnd ?? 0,
-      }
+      pendingContextSelection = editor.getSelection()
     })
-    dom.editor.addEventListener('contextmenu', (event) => {
+    editor.host.addEventListener('contextmenu', (event) => {
       event.preventDefault()
       openEditorContextMenu(event)
     })
@@ -551,7 +513,6 @@ export function createEditorController(
       if (event.key === 'Escape' && !dom.editorContextMenu.hidden) closeEditorContextMenu()
     })
     window.addEventListener('resize', closeEditorContextMenu)
-    dom.editor.addEventListener('scroll', closeEditorContextMenu)
 
     dom.preview.addEventListener('click', async (e) => {
       const target = e.target
@@ -582,6 +543,11 @@ export function createEditorController(
       selection.removeAllRanges()
       selection.addRange(range)
     })
+
+    // 避免 unused 警告（destroy 时可用）
+    void unsubChange
+    void unsubSel
+    void unsubScroll
   }
 
   return {
@@ -594,8 +560,6 @@ export function createEditorController(
     indentOrInsert,
     outdentSelection,
     continueMarkdownStructure,
-    recordUndoState,
-    undoMarkdown,
     handleToolbar,
     enhancePreviewTable,
     closeEditorContextMenu,

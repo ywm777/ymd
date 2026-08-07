@@ -421,6 +421,21 @@ body.is-reordering-projects * {
 .workspace.editor-hidden .editor-panel,
 .workspace.editor-hidden .splitter { display: none; }
 .workspace.editor-hidden .preview-panel { min-width: 0; width: 100%; }
+/* 阅读模式：预览居中、更宽行宽，接近 Obsidian Reading View */
+.workspace.is-reading-mode .preview-panel {
+  max-width: none;
+}
+.workspace.is-reading-mode #preview {
+  max-width: min(860px, 100%);
+  margin: 0 auto;
+  padding: 28px 36px 64px;
+  background: #f8fafc;
+  box-shadow: none;
+}
+.workspace.is-reading-mode #preview.is-medium-doc,
+.workspace.is-reading-mode #preview.is-large-doc {
+  background: #f8fafc;
+}
 
 #editor-toggle-btn .editor-show-icon { display: none; }
 #editor-toggle-btn[aria-expanded="false"] .editor-hide-icon { display: none; }
@@ -487,7 +502,8 @@ body.is-reordering-projects * {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  overflow: hidden;
+  /* 可见：导出/面板菜单从 header 向下展开；内容区自行 overflow */
+  overflow: visible;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 .panel::before,
@@ -503,6 +519,7 @@ body.is-reordering-projects * {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 16px;
+  overflow: visible; /* 导出等下拉菜单不可被裁切 */
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.34);
   box-shadow: none;
@@ -510,7 +527,15 @@ body.is-reordering-projects * {
   backdrop-filter: none;
 }
 .panel-header h2 { margin: 0; color: var(--glass-text); font-size: 14px; }
-.panel-header span { color: #65707d; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 仅标题栏旁的元信息省略；勿作用到按钮/菜单内 span，否则导出项被裁成「Mark…」 */
+.panel-header > span,
+.panel-header .pane-header-meta {
+  color: #65707d;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .editor-stack {
   position: relative;
@@ -837,45 +862,35 @@ body.is-reordering-projects * {
   background: rgba(37, 99, 235, 0.18) !important;
 }
 
+/* 旧 overlay 保留节点兼容，不再绘制 */
 .find-highlight-layer {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  display: none;
 }
 
-.find-highlight {
-  position: absolute;
-  border-radius: 5px;
-  background: rgba(253, 224, 71, 0.42);
-  box-shadow:
-    inset 0 0 0 1px rgba(245, 158, 11, 0.28),
-    0 1px 0 rgba(255, 255, 255, 0.35);
-  transition: top 90ms ease, left 90ms ease, width 90ms ease, height 90ms ease, background 120ms ease, box-shadow 120ms ease;
+/* CM Decoration 查找高亮（主题内亦有，此处作兜底） */
+#editor.cm-host .cm-find-match {
+  background-color: rgba(253, 224, 71, 0.42);
+  border-radius: 3px;
+}
+#editor.cm-host .cm-find-match-active {
+  background-color: rgba(251, 191, 36, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.35);
 }
 
-.find-highlight.is-current {
-  background: linear-gradient(180deg, rgba(253, 230, 138, 0.78), rgba(251, 191, 36, 0.72));
-  box-shadow:
-    inset 0 0 0 1px rgba(217, 119, 6, 0.38),
-    0 0 0 2px rgba(251, 191, 36, 0.22),
-    0 4px 12px rgba(245, 158, 11, 0.18);
-}
-
-#editor {
+/* CodeMirror 6 宿主：占满编辑表面 */
+#editor.cm-host,
+.cm-host {
   position: relative;
   z-index: 1;
   width: 100%;
   height: 100%;
-  border: 0;
-  padding: 18px;
-  resize: none;
-  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
-  font-size: calc(14px * var(--content-scale));
-  line-height: 1.75;
+  min-height: 0;
   color: var(--editor-text);
-  /* 滚动容器禁用 backdrop-filter，防止 WebView 长内容合成发糊 */
   background:
     linear-gradient(180deg, rgba(255, 255, 255, var(--content-highlight-opacity)), rgba(255, 255, 255, var(--content-soft-opacity)) 22%, rgba(255, 255, 255, var(--content-reflection-opacity))),
     rgba(255, 255, 255, var(--content-surface-opacity));
@@ -884,23 +899,48 @@ body.is-reordering-projects * {
     inset 1px 0 0 rgba(255, 255, 255, 0.22);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  overflow: hidden;
+}
+#editor.cm-host .cm-editor {
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+}
+#editor.cm-host .cm-scroller {
+  height: 100%;
+  min-height: 0;
+  overflow: auto !important;
+  overscroll-behavior: contain;
+  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  font-size: calc(14px * var(--content-scale));
+  line-height: 1.75;
   tab-size: 2;
-  outline: none;
-  /* 查找时原生选区改为琥珀高亮，避免系统深蓝 */
+}
+#editor.cm-host .cm-content {
+  color: var(--editor-text);
   caret-color: var(--primary-deep);
 }
-#editor.is-find-active::selection {
-  background: rgba(251, 191, 36, 0.45);
-  color: inherit;
+/* 中等文档：接近不透明纯色，避免滚动时与底层毛玻璃反复混合 */
+#editor.is-medium-doc,
+#editor.cm-host.is-medium-doc {
+  background: #f8fafc;
+  box-shadow: none;
+  text-rendering: optimizeSpeed;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  -webkit-font-smoothing: antialiased;
 }
-#editor.is-find-active::-moz-selection {
-  background: rgba(251, 191, 36, 0.45);
-  color: inherit;
+#editor.is-find-active .cm-selectionBackground,
+#editor.is-find-active .cm-content ::selection {
+  background: rgba(251, 191, 36, 0.45) !important;
 }
-#editor::placeholder { color: var(--text-soft); }
-
-@media (prefers-reduced-motion: reduce) {
-  .find-highlight { transition: none; }
+/* 大文档轻量 chrome：无 gutter 时内容区略增内边距 */
+#editor.cm-host.is-light-chrome .cm-line {
+  padding-left: 18px;
+}
+/* 源码模式：隐藏 CM 编辑器，显示 Office 原文 */
+.editor-panel.is-source-mode #editor.cm-host {
+  display: none;
 }
 
 .input-empty-state {
@@ -927,7 +967,7 @@ body.is-reordering-projects * {
   opacity: 1;
   visibility: visible;
 }
-.editor-panel.is-editor-empty #editor::placeholder { color: transparent; }
+.editor-panel.is-editor-empty #editor.cm-host { opacity: 0.35; }
 .input-empty-icon {
   display: inline-flex;
   width: 42px;
@@ -1018,9 +1058,8 @@ body.is-reordering-projects * {
   position: relative;
   z-index: 1;
   overflow: auto;
-  /* 独立合成层，避免祖先/子级 blur 在滚动时把中间区域糊掉 */
-  transform: translateZ(0);
-  /* 不用 content-visibility：WebView 上易导致 scrollHeight 抖动与越滚越卡 */
+  overscroll-behavior: contain;
+  /* 不用 content-visibility / 少用 transform，减少 WebView 滚动合成抖动 */
   padding: 18px 24px 40px;
   background:
     radial-gradient(circle at top right, rgba(255, 255, 255, var(--panel-sheen-opacity)), transparent 34%),
@@ -1035,10 +1074,14 @@ body.is-reordering-projects * {
   font-size: calc(16px * var(--content-scale));
   line-height: 1.7;
 }
-/* 大文档虚拟预览：上下 spacer + 中间可视窗口 */
+/* 中等文档（含 37KB 纯文本）：不透明纯色，滚动期避免与 app-glass 混合 */
+#preview.is-medium-doc,
 #preview.is-large-doc {
+  background: #f8fafc;
+  box-shadow: none;
   text-rendering: optimizeSpeed;
   font-kerning: none;
+  font-variant-ligatures: none;
 }
 #preview .preview-virtual-spacer {
   width: 100%;
@@ -1048,14 +1091,20 @@ body.is-reordering-projects * {
 #preview .preview-virtual-window {
   min-height: 1px;
 }
+/* 块级渲染 1:1 包装（一块多节点时） */
+#preview .preview-block-wrap {
+  display: block;
+}
+#preview [data-block-index] {
+  scroll-margin-top: 8px;
+}
 #preview .preview-large-hint {
   margin: 12px 0;
   color: var(--text-soft, #78716c);
   font-size: 0.95em;
 }
-#preview.is-large-doc .code-block pre,
-#preview.is-large-doc > .preview-virtual-window pre {
-  /* 超长代码块内部滚动，避免单块撑爆窗口 */
+#preview.is-virtual-doc .code-block pre,
+#preview.is-virtual-doc > .preview-virtual-window pre {
   max-height: min(60vh, 560px);
 }
 #preview h1, #preview h2, #preview h3 { color: var(--preview-text); line-height: 1.3; }

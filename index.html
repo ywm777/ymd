@@ -5,7 +5,78 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/app-icon.png?v=20260806m" />
     <link rel="apple-touch-icon" href="/app-icon.png?v=20260806m" />
+    <!--
+      关键内联样式（不依赖 Vite / 外部 CSS）：
+      1) 启动完成前隐藏 #app，避免 FOUC「裸按钮铺满」
+      2) 下拉菜单默认强制 display:none，即使完整 CSS 未到也不会展开
+    -->
+    <style id="boot-critical">
+      /* 尽早亮窗时：未 ready 只显示启动壳，避免半成品 UI / 连点误开 */
+      html, body {
+        margin: 0;
+        background: #e8eef5;
+      }
+      html:not(.app-ready) #app,
+      html:not(.app-ready) #app-glass,
+      html:not(.app-ready) #custom-background {
+        visibility: hidden !important;
+      }
+      html:not(.app-ready):not(.boot-failed)::before {
+        content: 'MarkFlow';
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font: 600 18px/1.4 system-ui, 'Segoe UI', sans-serif;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        background: #e8eef5;
+        z-index: 2147483646;
+        pointer-events: none;
+      }
+      html.boot-failed body {
+        background: #fef2f2;
+      }
+      html.boot-failed::before {
+        content: '界面加载失败。请用 npm run tauri -- dev 启动开发服务，或安装正式版后重新关联 .md 打开方式。';
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        text-align: center;
+        white-space: pre-wrap;
+        font: 14px/1.5 system-ui, 'Segoe UI', sans-serif;
+        color: #b91c1c;
+        background: #fef2f2;
+        z-index: 2147483646;
+      }
+      /* 菜单永不在无 .open 时露出 */
+      .file-menu:not(.open),
+      .conversion-menu:not(.open),
+      .settings-menu:not(.open),
+      .pane-action-menu:not(.open),
+      .quick-export-menu:not(.open),
+      .editor-context-menu:not(.open),
+      .file-menu[hidden],
+      .conversion-menu[hidden],
+      .settings-menu[hidden],
+      .pane-action-menu[hidden],
+      .quick-export-menu[hidden] {
+        display: none !important;
+      }
+    </style>
+    <!-- 样式兜底：main 模块 import 失败时仍尽量有完整皮肤 -->
+    <link rel="stylesheet" href="/src/style.css" />
     <title>MarkFlow 文档转换工作台</title>
+    <!-- 开发态若 Vite 未起来 / 模块加载失败：数秒后给出明确提示，避免一直「正在加载」 -->
+    <script>
+      setTimeout(function () {
+        if (!document.documentElement.classList.contains('app-ready')) {
+          document.documentElement.classList.add('boot-failed')
+        }
+      }, 8000)
+    </script>
   </head>
   <body>
     <div id="custom-background" class="custom-background" aria-hidden="true">
@@ -31,7 +102,7 @@
               文件
               <svg class="menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <div id="file-menu" class="file-menu" role="menu" aria-label="文件">
+            <div id="file-menu" class="file-menu" role="menu" aria-label="文件" hidden>
               <button data-file="new-file" role="menuitem">新建文件</button>
               <button data-file="new-folder" role="menuitem">新建文件夹</button>
               <button data-file="new-window" role="menuitem">新建窗口</button>
@@ -56,7 +127,7 @@
               转换
               <svg class="menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <div id="conversion-menu" class="conversion-menu" role="menu" aria-label="文档转换">
+            <div id="conversion-menu" class="conversion-menu" role="menu" aria-label="文档转换" hidden>
               <button data-file="docx-to-md" data-convert role="menuitem" title="把 Word 文档转成 Markdown">Word 转 MD</button>
               <button data-file="xlsx-to-md" data-convert role="menuitem" title="把 Excel 表格转成 Markdown">Excel 转 MD</button>
               <button data-file="md-to-docx" data-convert role="menuitem" title="选择 md 文件并导出为 Word">MD 转 Word</button>
@@ -67,31 +138,31 @@
 
       <section class="toolbar" role="toolbar" aria-label="输入区域显示">
         <span class="toolbar-spacer" aria-hidden="true" data-tauri-drag-region></span>
-        <button id="editor-toggle-btn" aria-controls="editor-panel" aria-expanded="true" title="隐藏输入区">
+        <button id="editor-toggle-btn" aria-controls="editor-panel" aria-expanded="true" title="阅读模式（仅预览）">
           <svg class="editor-hide-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 3v18M16 9l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <svg class="editor-show-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 3v18M13 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span id="editor-toggle-label">隐藏输入区</span>
+          <span id="editor-toggle-label">阅读模式</span>
         </button>
           </section>
         <div class="settings-wrap">
           <button id="settings-btn" class="settings-btn icon-only" title="设置" aria-label="设置" aria-haspopup="menu" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
-          <div id="settings-menu" class="settings-menu" role="menu" aria-label="系统设置">
+          <div id="settings-menu" class="settings-menu" role="menu" aria-label="系统设置" hidden>
             <button id="appearance-settings-btn" role="menuitem">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.6 1.6 0 0 0 0-3.2h-1a1.4 1.4 0 0 1 0-2.8H14a7 7 0 0 0 0-14h-2zm-4 7.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" fill="currentColor"/></svg>
-              外观设置
+              <span>外观设置</span>
             </button>
             <div class="menu-separator" role="separator"></div>
-            <button role="menuitem" data-setting="open-with">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7M17 14l4 3-4 3v-6z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              启用 Markdown 打开方式与新建菜单
+            <button role="menuitem" data-setting="open-with" title="注册到本机「打开方式」与新建菜单">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7M17 14l4 3-4 3v-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>启用 Markdown 打开方式</span>
             </button>
-            <button role="menuitem" data-setting="default-app">
+            <button role="menuitem" data-setting="default-app" title="在系统设置中设为默认 Markdown 程序">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 8-14 8V4z" fill="currentColor"/></svg>
-              设为默认 Markdown 程序
+              <span>设为默认 Markdown 程序</span>
             </button>
-            <p class="menu-hint">注册到本机用户账户，无需管理员权限；设置默认需在弹出的系统页面确认。</p>
+            <p class="menu-hint">注册到本机用户账户，无需管理员权限；设为默认需在系统页面确认。</p>
           </div>
         </div>
         </div>
@@ -219,7 +290,7 @@
                 </div>
                 <div class="editor-surface">
                   <div id="find-highlight-layer" class="find-highlight-layer" aria-hidden="true"></div>
-                  <textarea id="editor" spellcheck="false" placeholder="输入、粘贴或拖入文档，也可以从右上角导入…" aria-label="Markdown 内容输入区，支持拖入 Markdown、Word 和 Excel 文件"></textarea>
+                  <div id="editor" class="cm-host" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Markdown 内容输入区，支持拖入 Markdown、Word 和 Excel 文件"></div>
                 </div>
                 <div id="input-empty-state" class="input-empty-state" aria-hidden="true">
                   <span class="input-empty-icon" aria-hidden="true">
@@ -278,18 +349,18 @@
                   <span>导出</span>
                   <svg class="pane-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
-                <div id="quick-export-menu" class="pane-action-menu" role="menu" aria-label="导出格式">
-                  <button type="button" data-quick-action="export-current-md" data-convert role="menuitem">
+                <div id="quick-export-menu" class="pane-action-menu quick-export-menu" role="menu" aria-label="导出格式" hidden>
+                  <button type="button" data-quick-action="export-current-md" data-convert role="menuitem" title="导出当前内容为 Markdown">
                     <span class="action-format-badge">MD</span>
-                    <span>Markdown 文档</span>
+                    <span class="action-format-label">Markdown 文档</span>
                   </button>
-                  <button type="button" data-quick-action="export-current-html" data-convert role="menuitem">
+                  <button type="button" data-quick-action="export-current-html" data-convert role="menuitem" title="导出当前内容为 HTML 网页">
                     <span class="action-format-badge">HTML</span>
-                    <span>网页文档</span>
+                    <span class="action-format-label">网页文档</span>
                   </button>
-                  <button type="button" data-quick-action="export-current-docx" data-convert role="menuitem">
+                  <button type="button" data-quick-action="export-current-docx" data-convert role="menuitem" title="导出当前内容为 Word">
                     <span class="action-format-badge">DOCX</span>
-                    <span>Word 文档</span>
+                    <span class="action-format-label">Word 文档</span>
                   </button>
                 </div>
               </div>

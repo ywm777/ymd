@@ -1,7 +1,7 @@
 /** 集中 querySelector：返回应用 DOM 句柄 */
 
 export type AppDom = {
-  editor: HTMLTextAreaElement
+  editor: HTMLElement
   editorPanel: HTMLElement
   inputEmptyState: HTMLElement
   inputEmptyBrowseBtn: HTMLButtonElement
@@ -111,7 +111,7 @@ function q<T extends Element>(selector: string): T {
 export function queryAppDom(): AppDom {
   const editorContextMenu = q<HTMLElement>('#editor-context-menu')
   return {
-    editor: q<HTMLTextAreaElement>('#editor'),
+    editor: q<HTMLElement>('#editor'),
     editorPanel: q<HTMLElement>('#editor-panel'),
     inputEmptyState: q<HTMLElement>('#input-empty-state'),
     inputEmptyBrowseBtn: q<HTMLButtonElement>('#input-empty-browse-btn'),
