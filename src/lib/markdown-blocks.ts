@@ -269,6 +269,41 @@ export function buildDocumentBlockMap(source: string): DocumentBlockMap {
 }
 
 /**
+ * 由「已解析的顶层行号」构建地图，避免预览路径二次 markdown-it parse。
+ * lines 为 1-based 起止行（与 token.map 习惯一致：endLine 为 exclusive 的 0-based 行号值）。
+ */
+export function buildDocumentBlockMapFromLines(
+  source: string,
+  lines: Array<{ startLine: number; endLine: number }>,
+): DocumentBlockMap {
+  if (!source) return { blocks: [], sourceLength: 0, origin: 'token' }
+  if (!lines.length) {
+    return { blocks: splitMarkdownBlocks(source), sourceLength: source.length, origin: 'split' }
+  }
+  const lineStarts = buildLineStartOffsets(source)
+  const blocks: MarkdownBlock[] = []
+  for (const line of lines) {
+    // startLine 1-based inclusive；endLine 与 extractTopLevelSourceLines 一致（token.map[1]）
+    const map0 = Math.max(0, line.startLine - 1)
+    const map1 = Math.max(map0 + 1, line.endLine)
+    const range = lineRangeToOffsets(source, lineStarts, map0, map1)
+    if (range.endOffset <= range.startOffset && !range.text.trim()) continue
+    blocks.push({
+      text: range.text,
+      lines: range.lines,
+      startOffset: range.startOffset,
+      endOffset: range.endOffset,
+      startLine: range.startLine,
+      endLine: range.endLine,
+    })
+  }
+  if (!blocks.length) {
+    return { blocks: splitMarkdownBlocks(source), sourceLength: source.length, origin: 'split' }
+  }
+  return { blocks, sourceLength: source.length, origin: 'token' }
+}
+
+/**
  * 源码偏移 → 块索引 + 块内比例 [0,1)
  */
 export function offsetToBlockProgress(

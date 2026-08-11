@@ -23,11 +23,60 @@ function pickRenderer(markdown: string) {
   return markdown.length >= LARGE_MARKDOWN_CHARS ? largeRenderer : renderer
 }
 
+const PURIFY_PREVIEW = {
+  ADD_ATTR: ['style', 'target', 'data-block-index', 'data-source-line', 'data-source-offset'],
+} as const
+
 /** 把 Markdown 渲染成预览用的 HTML（经过消毒，防 XSS） */
 export function renderMarkdown(markdown: string): string {
   return DOMPurify.sanitize(pickRenderer(markdown).render(markdown), {
-    ADD_ATTR: ['style', 'target', 'data-block-index', 'data-source-line', 'data-source-offset'],
+    ADD_ATTR: [...PURIFY_PREVIEW.ADD_ATTR],
   })
+}
+
+function collectTopLevelLines(
+  tokens: ReturnType<typeof renderer.parse>,
+): Array<{ startLine: number; endLine: number }> {
+  const lines: Array<{ startLine: number; endLine: number }> = []
+  for (const token of tokens) {
+    if (token.level !== 0) continue
+    if (token.nesting === -1) continue
+    if (!token.map || token.map.length < 2) continue
+    // 与 extractTopLevelSourceLines 一致：start 1-based，end 为 map[1]（exclusive 行界）
+    const startLine = token.map[0] + 1
+    const endLine = token.map[1]
+    lines.push({ startLine, endLine })
+  }
+  return lines
+}
+
+/**
+ * 仅解析顶层块行号（虚拟预览 / 只要 map 时用），不做 HTML 渲染。
+ */
+export function parseMarkdownTopLevelLines(
+  markdown: string,
+): Array<{ startLine: number; endLine: number }> {
+  if (!markdown) return []
+  const md = pickRenderer(markdown)
+  return collectTopLevelLines(md.parse(markdown, {}))
+}
+
+/**
+ * 预览热路径：一次 markdown-it parse → 顶层块行号 + HTML。
+ * 避免原先「buildDocumentBlockMap 全量 parse + renderMarkdown 再 parse」双倍成本。
+ */
+export function renderMarkdownWithTopLevelLines(markdown: string): {
+  html: string
+  lines: Array<{ startLine: number; endLine: number }>
+} {
+  if (!markdown) return { html: '', lines: [] }
+  const md = pickRenderer(markdown)
+  const tokens = md.parse(markdown, {})
+  const lines = collectTopLevelLines(tokens)
+  const html = DOMPurify.sanitize(md.renderer.render(tokens, md.options, {}), {
+    ADD_ATTR: [...PURIFY_PREVIEW.ADD_ATTR],
+  })
+  return { html, lines }
 }
 
 /**

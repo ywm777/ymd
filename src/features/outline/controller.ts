@@ -1,6 +1,7 @@
 /** 大纲导航：解析标题、列表渲染、跳转与显隐（经 EditorPort） */
 
 import { parseMarkdownOutline, type OutlineHeading } from '../../lib/markdown-outline'
+import { canUseNativeEngine, nativeAnalyzeOutline } from '../../lib/native-engine'
 import { isOutlineVisiblePref, setOutlineVisiblePref } from '../../core/layout'
 import type { EditorPort } from '../editor/editor-port'
 
@@ -34,9 +35,14 @@ export type OutlineController = {
   setup: () => void
 }
 
-const OUTLINE_REFRESH_MS = 160
-const OUTLINE_REFRESH_LARGE_MS = 320
+const OUTLINE_REFRESH_MS = 200
+const OUTLINE_REFRESH_LARGE_MS = 400
 const OUTLINE_LARGE_CHARS = 40_000
+/**
+ * 原生大纲阈值：过低会在中档文档每次防抖后 IPC 往返，拖输入体感。
+ * 小/中档 TS 解析足够快；大文档再下沉。
+ */
+const OUTLINE_NATIVE_CHARS = 48_000
 const OUTLINE_ACTIVE_SCROLL_MS = 80
 
 export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): OutlineController {
@@ -47,16 +53,26 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
   let outlineActiveTimer: ReturnType<typeof setTimeout> | null = null
   let outlineVisible = false
   let lastOutlineSource: string | null = null
+  let outlineRefreshSeq = 0
   let unsubSel: (() => void) | null = null
 
   function scheduleOutlineRefresh() {
+    // 面板隐藏时不算大纲，避免与预览抢主线程
+    if (!outlineVisible) {
+      if (outlineRefreshTimer) {
+        clearTimeout(outlineRefreshTimer)
+        outlineRefreshTimer = null
+      }
+      lastOutlineSource = null
+      return
+    }
     if (outlineRefreshTimer) clearTimeout(outlineRefreshTimer)
     const delay = editor.getValue().length >= OUTLINE_LARGE_CHARS
       ? OUTLINE_REFRESH_LARGE_MS
       : OUTLINE_REFRESH_MS
     outlineRefreshTimer = setTimeout(() => {
       outlineRefreshTimer = null
-      refreshOutline()
+      void refreshOutline()
     }, delay)
   }
 
@@ -98,17 +114,9 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
     }, OUTLINE_ACTIVE_SCROLL_MS)
   }
 
-  function refreshOutline() {
-    const source = editor.getValue()
-    if (source === lastOutlineSource && outlineHeadings.length >= 0 && dom.outlineList.childElementCount > 0) {
-      updateOutlineActiveOnly()
-      return
-    }
-    lastOutlineSource = source
-    outlineHeadings = parseMarkdownOutline(source)
+  function paintOutlineList() {
     const caret = editor.getSelection().start
     outlineActiveIndex = findActiveIndex(caret)
-
     dom.outlineEmpty.hidden = outlineHeadings.length > 0
     const fragment = document.createDocumentFragment()
     outlineHeadings.forEach((heading, index) => {
@@ -124,6 +132,49 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
       fragment.append(button)
     })
     dom.outlineList.replaceChildren(fragment)
+  }
+
+  async function resolveOutlineHeadings(source: string): Promise<OutlineHeading[]> {
+    const useNative =
+      canUseNativeEngine() && source.length >= OUTLINE_NATIVE_CHARS
+    if (!useNative) return parseMarkdownOutline(source)
+    try {
+      const headings = await nativeAnalyzeOutline(source)
+      return headings.map((h) => ({
+        level: h.level,
+        text: h.text,
+        start: h.start,
+        end: h.end,
+        line: h.line,
+      }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      deps.showToast(`大纲分析失败：${message}`, 'error')
+      throw error
+    }
+  }
+
+  async function refreshOutline() {
+    if (!outlineVisible) return
+    const source = editor.getValue()
+    if (source === lastOutlineSource && outlineHeadings.length >= 0 && dom.outlineList.childElementCount > 0) {
+      updateOutlineActiveOnly()
+      return
+    }
+    const seq = ++outlineRefreshSeq
+    lastOutlineSource = source
+    try {
+      const headings = await resolveOutlineHeadings(source)
+      if (seq !== outlineRefreshSeq) return
+      // 源码在 await 期间可能已变；以当前编辑器为准再比对一次
+      if (editor.getValue() !== source) return
+      outlineHeadings = headings
+      paintOutlineList()
+    } catch {
+      if (seq !== outlineRefreshSeq) return
+      // 桌面原生失败：不静默降级；保留旧列表，清空缓存以便下次重试
+      lastOutlineSource = null
+    }
   }
 
   function jumpToOutlineHeading(index: number) {
@@ -157,7 +208,7 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
     } catch {
       // ignore
     }
-    if (visible) refreshOutline()
+    if (visible) void refreshOutline()
   }
 
   function toggleOutline() {
@@ -184,13 +235,15 @@ export function createOutlineController(dom: OutlineDom, deps: OutlineDeps): Out
 
     const restoreOutline = isOutlineVisiblePref()
     setOutlineVisible(restoreOutline)
-    if (!restoreOutline) refreshOutline()
+    if (!restoreOutline) void refreshOutline()
     void unsubSel
   }
 
   return {
     scheduleOutlineRefresh,
-    refreshOutline,
+    refreshOutline: () => {
+      void refreshOutline()
+    },
     jumpToOutlineHeading,
     setOutlineVisible,
     toggleOutline,

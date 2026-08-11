@@ -3,11 +3,13 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
-  docxToSourceAndMarkdown,
-  xlsxToSourceAndMarkdown,
-  markdownToDocxBlob,
-} from '../../lib/convert'
-import { buildHtmlDocument } from '../../lib/markdown'
+  bindTaskProgressToStatus,
+  canUseNativeEngine,
+  nativeDocxToSourceAndMarkdown,
+  nativeMarkdownToDocx,
+  nativeMarkdownToHtmlDocument,
+  nativeXlsxToMarkdown,
+} from '../../lib/native-engine'
 import { fileNameFromPath } from '../../lib/path'
 import { importFileKind } from '../../core/file-kinds'
 import {
@@ -89,18 +91,99 @@ export function createImportExportController(
     deps.setStatus(`已打开 ${path}`)
   }
 
+  /** 桌面原生任务：订阅 progress → 状态栏；finally 取消订阅。 */
+  async function withNativeTaskProgress<T>(run: () => Promise<T>): Promise<T> {
+    const unlisten = await bindTaskProgressToStatus(deps.setStatus)
+    try {
+      return await run()
+    } finally {
+      if (unlisten) {
+        try {
+          unlisten()
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  /** 桌面只走原生；非桌面动态加载 JS 转换库。失败直接抛错，不做静默降级。 */
+  async function convertXlsx(
+    path: string | null,
+    buffer: ArrayBuffer | null = null,
+  ) {
+    if (canUseNativeEngine()) {
+      return withNativeTaskProgress(() =>
+        nativeXlsxToMarkdown({
+          path: path || undefined,
+          bytes: path ? null : buffer,
+        }),
+      )
+    }
+    let buf = buffer
+    if (!buf && path) {
+      buf = new Uint8Array(await readFileBytes(path)).buffer
+    }
+    if (!buf) throw new Error('无法读取 Excel 内容')
+    const { xlsxToSourceAndMarkdown } = await import('../../lib/convert')
+    return xlsxToSourceAndMarkdown(buf)
+  }
+
+  async function convertDocx(
+    path: string | null,
+    buffer: ArrayBuffer | null = null,
+  ) {
+    if (canUseNativeEngine()) {
+      return withNativeTaskProgress(() =>
+        nativeDocxToSourceAndMarkdown({
+          path: path || undefined,
+          bytes: path ? null : buffer,
+        }),
+      )
+    }
+    let buf = buffer
+    if (!buf && path) {
+      buf = new Uint8Array(await readFileBytes(path)).buffer
+    }
+    if (!buf) throw new Error('无法读取 Word 内容')
+    const { docxToSourceAndMarkdown } = await import('../../lib/convert')
+    return docxToSourceAndMarkdown(buf)
+  }
+
+  async function exportHtmlDocument(markdown: string, title: string) {
+    if (canUseNativeEngine()) {
+      return withNativeTaskProgress(() =>
+        nativeMarkdownToHtmlDocument(markdown, title),
+      )
+    }
+    const { buildHtmlDocument } = await import('../../lib/markdown')
+    return buildHtmlDocument(markdown, title)
+  }
+
+  async function exportDocxFile(markdown: string, target: string) {
+    if (canUseNativeEngine()) {
+      await withNativeTaskProgress(() =>
+        nativeMarkdownToDocx(markdown, target),
+      )
+      return
+    }
+    const { markdownToDocxBlob } = await import('../../lib/convert')
+    const blob = await markdownToDocxBlob(markdown)
+    await writeBytesFile(target, new Uint8Array(await blob.arrayBuffer()))
+  }
+
   async function convertDroppedOfficeFile(
     name: string,
     kind: 'docx' | 'xlsx',
-    buffer: ArrayBuffer,
+    buffer: ArrayBuffer | null,
     path: string | null = null,
   ) {
     const label = kind === 'docx' ? 'Word' : 'Excel'
     deps.setBusy(true, `正在导入 ${label} 文件…`)
     try {
       const converted = kind === 'docx'
-        ? await docxToSourceAndMarkdown(buffer)
-        : xlsxToSourceAndMarkdown(buffer)
+        ? await convertDocx(path, buffer)
+        : await convertXlsx(path, buffer)
       deps.openOfficeSource({
         kind,
         name,
@@ -111,6 +194,11 @@ export function createImportExportController(
         toastMessage: `已导入 ${label}`,
       })
       if (path && deps.isPathInsideWorkspace(path)) void deps.renderWorkspaceTree()
+    } catch (err) {
+      const message = `导入失败：${errMsg(err)}`
+      deps.setStatus(message)
+      deps.showToast(message, 'error')
+      // 已向用户报错，不再向上抛，避免拖放等外层二次 toast
     } finally {
       deps.setBusy(false)
     }
@@ -124,6 +212,11 @@ export function createImportExportController(
       deps.showToast(`已导入 ${fileNameFromPath(path)}`, 'success')
       return
     }
+    // 桌面 Office：只传路径给 Rust，不把整文件读进 JS 堆
+    if (canUseNativeEngine() && (kind === 'xlsx' || kind === 'docx')) {
+      await convertDroppedOfficeFile(fileNameFromPath(path), kind, null, path)
+      return
+    }
     const bytes = new Uint8Array(await readFileBytes(path))
     await convertDroppedOfficeFile(fileNameFromPath(path), kind, bytes.buffer, path)
   }
@@ -133,7 +226,14 @@ export function createImportExportController(
       { name: '支持的文档', extensions: ['md', 'markdown', 'txt', 'docx', 'xlsx'] },
     ])
     if (!path) return
-    await importDroppedPath(path)
+    try {
+      await importDroppedPath(path)
+    } catch (err) {
+      // Office 导入错误已在 convertDroppedOfficeFile 内提示；此处兜底 md 等
+      const message = `导入失败：${errMsg(err)}`
+      deps.setStatus(message)
+      deps.showToast(message, 'error')
+    }
   }
 
   async function importDroppedBrowserFile(file: File) {
@@ -301,17 +401,44 @@ export function createImportExportController(
 
   async function convertOfficeToMarkdown(kind: 'docx' | 'xlsx') {
     const label = kind === 'docx' ? 'Word' : 'Excel'
+    // 桌面：path 进 Rust；非桌面：读 bytes 走 JS
+    if (canUseNativeEngine()) {
+      const path = await pickFilePath([{ name: label, extensions: [kind] }])
+      if (!path) return
+      deps.setBusy(true, `正在导入 ${label}…`)
+      try {
+        const converted = kind === 'docx'
+          ? await convertDocx(path, null)
+          : await convertXlsx(path, null)
+        deps.openOfficeSource({
+          kind,
+          name: fileNameFromPath(path),
+          path,
+          html: converted.html,
+          markdown: converted.markdown,
+          statusMessage: `已导入 ${label}（尚未保存）`,
+          toastMessage: `已导入 ${label}`,
+        })
+        if (deps.isPathInsideWorkspace(path)) void deps.renderWorkspaceTree()
+      } catch (err) {
+        deps.setStatus(`导入失败：${errMsg(err)}`)
+        deps.showToast(`导入失败：${errMsg(err)}`, 'error')
+      } finally {
+        deps.setBusy(false)
+      }
+      return
+    }
+
     const picked = await pickOpenFile(
       [{ name: label, extensions: [kind] }],
       'bytes',
     )
     if (!picked) return
-
     deps.setBusy(true, `正在导入 ${label}…`)
     try {
       const converted = kind === 'docx'
-        ? await docxToSourceAndMarkdown(picked.buffer)
-        : xlsxToSourceAndMarkdown(picked.buffer)
+        ? await convertDocx(picked.filePath, picked.buffer)
+        : await convertXlsx(picked.filePath, picked.buffer)
       deps.openOfficeSource({
         kind,
         name: fileNameFromPath(picked.filePath),
@@ -343,7 +470,7 @@ export function createImportExportController(
     if (!target) return
     deps.setBusy(true, '正在导出 HTML…')
     try {
-      const html = buildHtmlDocument(picked.text, 'MarkFlow 导出文档')
+      const html = await exportHtmlDocument(picked.text, 'MarkFlow 导出文档')
       await writeTextFile(target, html)
       deps.setMarkdown(picked.text)
       deps.setCurrentFile(picked.filePath)
@@ -370,9 +497,7 @@ export function createImportExportController(
     if (!target) return
     deps.setBusy(true, '正在导出 Word…')
     try {
-      const blob = await markdownToDocxBlob(picked.text)
-      const bytes = new Uint8Array(await blob.arrayBuffer())
-      await writeBytesFile(target, bytes)
+      await exportDocxFile(picked.text, target)
       deps.setMarkdown(picked.text)
       deps.setCurrentFile(picked.filePath)
       deps.setStatus(`已导出 Word 到 ${target}`)
@@ -418,7 +543,8 @@ export function createImportExportController(
       const title = currentFile
         ? fileNameFromPath(currentFile).replace(/\.[^.]+$/, '')
         : 'MarkFlow 导出文档'
-      await writeTextFile(target, buildHtmlDocument(dom.editor.getValue(), title))
+      const html = await exportHtmlDocument(dom.editor.getValue(), title)
+      await writeTextFile(target, html)
       deps.setStatus(`已导出 HTML 到 ${target}`)
       deps.showToast('当前内容已导出为 HTML', 'success')
     } catch (err) {
@@ -436,8 +562,7 @@ export function createImportExportController(
     if (!target) return
     deps.setBusy(true, '正在导出当前内容…')
     try {
-      const blob = await markdownToDocxBlob(dom.editor.getValue())
-      await writeBytesFile(target, new Uint8Array(await blob.arrayBuffer()))
+      await exportDocxFile(dom.editor.getValue(), target)
       deps.setStatus(`已导出 Word 到 ${target}`)
       deps.showToast('当前内容已导出为 Word', 'success')
     } catch (err) {

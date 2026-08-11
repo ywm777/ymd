@@ -1,18 +1,22 @@
 /**
- * 预览渲染
+ * 预览渲染 — 全场景流畅策略
  *
- * 策略（针对 30–100KB 纯文本等「中等文档」优先丝滑）：
- * 1. 默认全量渲染一次，滚动时不再动 DOM
- * 2. 中等以上关闭花活（表格编辑、重高亮）
- * 3. 仅超大文档（≥200KB）才启用可视窗口虚拟预览
- * 4. 块级锚点（data-block-index / data-source-line）供映射滚动同步
+ * 1. 小文档：全量 DOM + 完整装饰，滚动零 JS
+ * 2. 中档：全量 DOM + 轻装饰 + 轻 chrome；单次 parse
+ * 3. 大档（≥64KB）：虚拟窗口，只渲染可视块；map 只 parse 不整页 HTML
+ * 4. 防抖随上次渲染耗时自适应；预览不可见时只更新 map/脏标记
+ * 5. 块锚点供编辑↔预览映射同步
  */
 
 import { isTauri } from '@tauri-apps/api/core'
-import { renderMarkdown } from '../../lib/markdown'
+import {
+  parseMarkdownTopLevelLines,
+  renderMarkdown,
+  renderMarkdownWithTopLevelLines,
+} from '../../lib/markdown'
 import {
   blockProgressToScrollTop,
-  buildDocumentBlockMap,
+  buildDocumentBlockMapFromLines,
   estimateBlockHeight,
   scrollTopToBlockProgress,
   type DocumentBlockMap,
@@ -29,18 +33,20 @@ import { isRelativeImageSource, imageMimeType } from './images'
 /** 中等文档：简化装饰 + 编辑器轻 chrome；仍全量渲染 + 映射同步 */
 export const MEDIUM_DOC_CHARS = 8_000
 /**
- * 超大文档：可视窗口虚拟预览。
- * 阈值偏高：对 50–150KB 静态 DOM 通常仍优于滚动中反复 markdown-it。
- * 用户打开更大文件（≥200KB）才切虚拟 + 测高写回 + 映射同步。
+ * 大文档：可视窗口虚拟预览。
+ * 全量 DOM 在 ~64KB+ 时布局/滚动/同步几何成本陡增；虚拟化保滚动帧。
  */
-export const VIRTUAL_DOC_CHARS = 200_000
+export const VIRTUAL_DOC_CHARS = 64_000
 
-const PREVIEW_DEBOUNCE_MS = 100
-const PREVIEW_DEBOUNCE_MEDIUM_MS = 280
-const PREVIEW_DEBOUNCE_VIRTUAL_MS = 600
+/** 输入防抖基线；实际还会按上次渲染耗时上浮 */
+const PREVIEW_DEBOUNCE_MS = 40
+const PREVIEW_DEBOUNCE_MEDIUM_MS = 96
+const PREVIEW_DEBOUNCE_VIRTUAL_MS = 180
 /** 虚拟窗口 overscan：大屏/快速滚动时略增，减少白闪 */
-const OVERSCAN_BLOCKS = 4
-const SCROLL_RENDER_MIN_MS = 40
+const OVERSCAN_BLOCKS = 6
+const SCROLL_RENDER_MIN_MS = 32
+/** 渲染超过该耗时则拉长下一次防抖，避免输入队列堆积 */
+const SLOW_RENDER_MS = 24
 
 export type PreviewDom = {
   preview: HTMLElement
@@ -50,10 +56,12 @@ export type PreviewDom = {
 export type PreviewDeps = {
   getCurrentFile: () => string | null
   enhancePreviewTable: (table: HTMLTableElement, tableIndex: number) => void
-  /** 预览 DOM / 虚拟高度变化后通知布局层重测 */
+  /** 预览 DOM / 虚拟高度变化后通知布局层重测（仅实际渲染完成后调用） */
   onPreviewMetricsChanged?: () => void
   /** 文档规模变化：编辑器可切换轻量 chrome（关行号等） */
   onDocModeChanged?: (mode: { medium: boolean; virtual: boolean; chars: number }) => void
+  /** 预览面板是否在屏上需要 DOM（源码视图可返回 false） */
+  isPreviewDomVisible?: () => boolean
 }
 
 export type PreviewScrollTarget = {
@@ -114,6 +122,10 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   /** 静态预览：块顶边相对内容的 offset + 高度（缓存，滚动帧不测 layout） */
   let staticGeometry: { tops: number[]; heights: number[]; prefix: number[] } | null = null
   let staticGeometryDirty = true
+  /** 最近一次整页/虚拟重建耗时，用于自适应防抖 */
+  let lastRenderCostMs = 0
+  /** 预览 DOM 被跳过时，下次可见需强制重绘 */
+  let previewDomStale = false
 
   function clearPreviewImageCache() {
     previewImageCache.forEach((url) => URL.revokeObjectURL(url))
@@ -122,10 +134,21 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     previewImageObjectUrls.clear()
   }
 
+  function previewVisible() {
+    if (deps.isPreviewDomVisible) return deps.isPreviewDomVisible()
+    // 默认：未 hidden 且有布局盒
+    if (dom.preview.hidden) return false
+    return dom.preview.offsetParent != null || dom.preview.getClientRects().length > 0
+  }
+
   function previewDebounceMs(length: number) {
-    if (length >= VIRTUAL_DOC_CHARS) return PREVIEW_DEBOUNCE_VIRTUAL_MS
-    if (length >= MEDIUM_DOC_CHARS) return PREVIEW_DEBOUNCE_MEDIUM_MS
-    return PREVIEW_DEBOUNCE_MS
+    let base = PREVIEW_DEBOUNCE_MS
+    if (length >= VIRTUAL_DOC_CHARS) base = PREVIEW_DEBOUNCE_VIRTUAL_MS
+    else if (length >= MEDIUM_DOC_CHARS) base = PREVIEW_DEBOUNCE_MEDIUM_MS
+    // 上次渲染慢 → 拉长防抖，避免键入期间连续全量重建
+    if (lastRenderCostMs >= 80) base = Math.max(base, 220)
+    else if (lastRenderCostMs >= SLOW_RENDER_MS) base = Math.max(base, base + 40)
+    return base
   }
 
   function applyDocMode(chars: number) {
@@ -457,14 +480,15 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   /**
    * 中等及以下：整篇一次 render（打开更快），token.map + block map 打锚点；
    * 滚动路径零 JS。大中档（light）装饰延后 idle。
+   * 热路径：单次 markdown-it parse 同时得到 HTML 与顶层行号。
    */
   function renderStatic(token: number, value: string, light: boolean) {
     virtual = null
     shell = null
     staticGeometry = null
     staticGeometryDirty = true
-    // token 地图与 renderMarkdown 同序 → 顶层 DOM 1:1
-    blockMap = buildDocumentBlockMap(value)
+    const { html, lines } = renderMarkdownWithTopLevelLines(value)
+    blockMap = buildDocumentBlockMapFromLines(value, lines)
     const blocks = blockMap.blocks
 
     if (!blocks.length) {
@@ -473,7 +497,7 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
       return
     }
 
-    dom.preview.innerHTML = renderMarkdown(value)
+    dom.preview.innerHTML = html
     tagBlockAnchors(dom.preview, blocks, 0)
 
     const afterDecorate = () => {
@@ -517,7 +541,9 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     ensureScrollBinding()
     staticGeometry = null
     staticGeometryDirty = true
-    blockMap = buildDocumentBlockMap(value)
+    // 虚拟路径：只要块边界，不做整页 HTML（可视窗口再 renderMarkdown 切片）
+    const lines = parseMarkdownTopLevelLines(value)
+    blockMap = buildDocumentBlockMapFromLines(value, lines)
     const blocks = blockMap.blocks
     if (!blocks.length) {
       virtual = null
@@ -541,6 +567,28 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     notifyMetrics()
   }
 
+  /**
+   * 预览 DOM 不可见时：只刷新 block map + 模式，跳过 innerHTML/装饰，
+   * 避免源码视图或隐藏预览时仍整页渲染。
+   */
+  function updateMapOnly(value: string) {
+    // 取消未完成的可见渲染 token，避免隐藏期间异步装饰写回 DOM
+    previewRenderToken += 1
+    lastRenderedMarkdown = value
+    lastDocChars = value.length
+    applyDocMode(value.length)
+    syncRawOutput(value)
+    previewDomStale = true
+    staticGeometry = null
+    staticGeometryDirty = true
+    const lines = parseMarkdownTopLevelLines(value)
+    blockMap = buildDocumentBlockMapFromLines(value, lines)
+    // 隐藏期间不维护虚拟窗口壳；切回可见时 renderVirtual 重建
+    virtual = null
+    shell = null
+    // 不 notifyMetrics：无 DOM 几何变化，避免滚动同步重测
+  }
+
   function renderPreview(value: string, options: { immediate?: boolean } = {}) {
     if (!options.immediate) {
       schedulePreviewRender(value)
@@ -556,8 +604,16 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     }
     pendingPreviewValue = null
 
-    if (lastRenderedMarkdown === value && dom.preview.childNodes.length > 0) {
+    const visible = previewVisible()
+    const sameContent = lastRenderedMarkdown === value
+    if (sameContent && !previewDomStale && dom.preview.childNodes.length > 0) {
       syncRawOutput(value)
+      return
+    }
+
+    // 预览不可见：只维护 map，等切回预览再补 DOM
+    if (!visible) {
+      updateMapOnly(value)
       return
     }
 
@@ -567,14 +623,15 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     applyDocMode(value.length)
     syncRawOutput(value)
     previewImageObjectUrls.clear()
+    previewDomStale = false
 
-    // 37KB 纯文本走这里：全量一次 + 轻量装饰 + 块锚点
+    const t0 = performance.now()
     if (value.length < VIRTUAL_DOC_CHARS) {
       renderStatic(token, value, value.length >= MEDIUM_DOC_CHARS)
-      return
+    } else {
+      renderVirtual(token, value)
     }
-
-    renderVirtual(token, value)
+    lastRenderCostMs = performance.now() - t0
   }
 
   function previewScrollForViewport(viewport: DocumentViewport): PreviewScrollTarget {

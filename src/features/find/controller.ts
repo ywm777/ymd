@@ -7,6 +7,7 @@ import {
   replaceMatchAt,
   type SearchMatch,
 } from '../../lib/markdown-search'
+import { canUseNativeEngine, nativeAnalyzeSearch } from '../../lib/native-engine'
 import type { EditorPort } from '../editor/editor-port'
 
 export type FindDom = {
@@ -53,6 +54,11 @@ export type FindController = {
 
 /** 超大结果集只喂给装饰层附近匹配；计数仍用全量 */
 const FIND_DECORATION_CAP = 400
+/**
+ * 原生搜索阈值：中档字面量查找 TS 很快；过早 IPC 反而增延迟。
+ * 大文档或正则再走原生。
+ */
+const FIND_NATIVE_CHARS = 48_000
 
 export function createFindController(dom: FindDom, deps: FindDeps): FindController {
   const editor = deps.editor
@@ -61,13 +67,15 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
   let findCaseSensitive = false
   let findUseRegex = false
   let findRefreshTimer: ReturnType<typeof setTimeout> | null = null
+  let findRefreshSeq = 0
 
   function scheduleFindRefresh() {
+    if (dom.findReplaceBar.hidden) return
     if (findRefreshTimer) clearTimeout(findRefreshTimer)
     findRefreshTimer = setTimeout(() => {
       findRefreshTimer = null
-      refreshFindMatches({ keepIndex: true })
-    }, 120)
+      void refreshFindMatches({ keepIndex: true })
+    }, 160)
   }
 
   function currentFindOptions() {
@@ -150,9 +158,39 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     scheduleFindHighlightPaint()
   }
 
-  function refreshFindMatches(options: { keepIndex?: boolean; preferOffset?: number } = {}) {
+  async function resolveFindMatches(source: string): Promise<SearchMatch[]> {
+    const opts = currentFindOptions()
+    const useNative = canUseNativeEngine() && source.length >= FIND_NATIVE_CHARS
+    if (!useNative) return findAllMatches(source, opts)
+    try {
+      const matches = await nativeAnalyzeSearch(source, {
+        query: opts.query,
+        caseSensitive: opts.caseSensitive,
+        useRegex: opts.useRegex,
+      })
+      return matches.map((m) => ({ start: m.start, end: m.end }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      deps.showToast(`查找失败：${message}`, 'error')
+      throw error
+    }
+  }
+
+  async function refreshFindMatches(options: { keepIndex?: boolean; preferOffset?: number } = {}) {
     const previous = findActiveIndex >= 0 ? findMatches[findActiveIndex] : null
-    findMatches = findAllMatches(editor.getValue(), currentFindOptions())
+    const source = editor.getValue()
+    const seq = ++findRefreshSeq
+    let nextMatches: SearchMatch[]
+    try {
+      nextMatches = await resolveFindMatches(source)
+    } catch {
+      if (seq !== findRefreshSeq) return
+      // 桌面原生失败：不静默降级；保留现有高亮
+      return
+    }
+    if (seq !== findRefreshSeq) return
+    if (editor.getValue() !== source) return
+    findMatches = nextMatches
     if (!findMatches.length) {
       findActiveIndex = -1
       updateFindCount()
@@ -178,15 +216,15 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     scheduleFindHighlightPaint()
   }
 
-  function revealCurrentFindMatch(options: { focusEditor?: boolean } = {}) {
+  async function revealCurrentFindMatch(options: { focusEditor?: boolean } = {}) {
     if (findActiveIndex < 0 || findActiveIndex >= findMatches.length) {
-      refreshFindMatches({ keepIndex: false })
+      await refreshFindMatches({ keepIndex: false })
     }
     if (findActiveIndex >= 0) selectFindMatch(findActiveIndex, options)
   }
 
-  function findNext() {
-    refreshFindMatches({ keepIndex: true })
+  async function findNext() {
+    await refreshFindMatches({ keepIndex: true })
     if (!findMatches.length) {
       updateFindCount()
       return
@@ -195,8 +233,8 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     selectFindMatch(index)
   }
 
-  function findPrevious() {
-    refreshFindMatches({ keepIndex: true })
+  async function findPrevious() {
+    await refreshFindMatches({ keepIndex: true })
     if (!findMatches.length) {
       updateFindCount()
       return
@@ -223,8 +261,10 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     dom.findReplaceBar.hidden = false
     dom.findOpenBtn.setAttribute('aria-expanded', 'true')
     if (options.replace) setReplaceRowVisible(true)
-    refreshFindMatches({ keepIndex: false })
-    revealCurrentFindMatch({ focusEditor: false })
+    void (async () => {
+      await refreshFindMatches({ keepIndex: false })
+      await revealCurrentFindMatch({ focusEditor: false })
+    })()
     dom.findInput.focus()
     dom.findInput.select()
   }
@@ -239,8 +279,8 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     editor.focus()
   }
 
-  function replaceCurrentMatch() {
-    refreshFindMatches({ keepIndex: true })
+  async function replaceCurrentMatch() {
+    await refreshFindMatches({ keepIndex: true })
     if (findActiveIndex < 0 || !findMatches.length) {
       deps.showToast('没有可替换的匹配项', 'info')
       return
@@ -253,20 +293,20 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     const result = replaceMatchAt(editor.getValue(), findMatches, findActiveIndex, dom.replaceInput.value)
     if (!result) return
     deps.applyEdit(result.text, result.selectionStart, result.selectionEnd)
-    refreshFindMatches({ preferOffset: result.selectionEnd })
+    await refreshFindMatches({ preferOffset: result.selectionEnd })
     if (findMatches.length) selectFindMatch(findActiveIndex < 0 ? 0 : findActiveIndex)
     else updateFindCount()
   }
 
-  function replaceAllCurrentMatches() {
-    refreshFindMatches({ keepIndex: false })
+  async function replaceAllCurrentMatches() {
+    await refreshFindMatches({ keepIndex: false })
     if (!findMatches.length) {
       deps.showToast('没有可替换的匹配项', 'info')
       return
     }
     const result = replaceAllMatches(editor.getValue(), findMatches, dom.replaceInput.value)
     deps.applyEdit(result.text, result.selectionStart, result.selectionEnd)
-    refreshFindMatches({ keepIndex: false })
+    await refreshFindMatches({ keepIndex: false })
     deps.showToast(`已替换 ${result.replaced} 处`, 'success')
   }
 
@@ -276,23 +316,27 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
       else closeFindReplace()
     })
     dom.findCloseBtn.addEventListener('click', () => closeFindReplace())
-    dom.findNextBtn.addEventListener('click', () => findNext())
-    dom.findPrevBtn.addEventListener('click', () => findPrevious())
-    dom.replaceOneBtn.addEventListener('click', () => replaceCurrentMatch())
-    dom.replaceAllBtn.addEventListener('click', () => replaceAllCurrentMatches())
+    dom.findNextBtn.addEventListener('click', () => { void findNext() })
+    dom.findPrevBtn.addEventListener('click', () => { void findPrevious() })
+    dom.replaceOneBtn.addEventListener('click', () => { void replaceCurrentMatch() })
+    dom.replaceAllBtn.addEventListener('click', () => { void replaceAllCurrentMatches() })
 
     dom.findCaseBtn.addEventListener('click', () => {
       findCaseSensitive = !findCaseSensitive
       dom.findCaseBtn.setAttribute('aria-pressed', String(findCaseSensitive))
-      refreshFindMatches({ keepIndex: false })
-      revealCurrentFindMatch({ focusEditor: false })
+      void (async () => {
+        await refreshFindMatches({ keepIndex: false })
+        await revealCurrentFindMatch({ focusEditor: false })
+      })()
       dom.findInput.focus()
     })
     dom.findRegexBtn.addEventListener('click', () => {
       findUseRegex = !findUseRegex
       dom.findRegexBtn.setAttribute('aria-pressed', String(findUseRegex))
-      refreshFindMatches({ keepIndex: false })
-      revealCurrentFindMatch({ focusEditor: false })
+      void (async () => {
+        await refreshFindMatches({ keepIndex: false })
+        await revealCurrentFindMatch({ focusEditor: false })
+      })()
       dom.findInput.focus()
     })
     dom.findReplaceToggleBtn.addEventListener('click', () => {
@@ -302,14 +346,16 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     })
 
     dom.findInput.addEventListener('input', () => {
-      refreshFindMatches({ keepIndex: false })
-      if (findMatches.length) revealCurrentFindMatch({ focusEditor: false })
+      void (async () => {
+        await refreshFindMatches({ keepIndex: false })
+        if (findMatches.length) await revealCurrentFindMatch({ focusEditor: false })
+      })()
     })
     dom.findInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
         event.preventDefault()
-        if (event.shiftKey) findPrevious()
-        else findNext()
+        if (event.shiftKey) void findPrevious()
+        else void findNext()
       } else if (event.key === 'Escape') {
         event.preventDefault()
         closeFindReplace()
@@ -318,10 +364,10 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
     dom.replaceInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.altKey) {
         event.preventDefault()
-        replaceCurrentMatch()
+        void replaceCurrentMatch()
       } else if (event.key === 'Enter') {
         event.preventDefault()
-        replaceCurrentMatch()
+        void replaceCurrentMatch()
       } else if (event.key === 'Escape') {
         event.preventDefault()
         closeFindReplace()
@@ -339,16 +385,26 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
 
   return {
     scheduleFindRefresh,
-    refreshFindMatches,
+    refreshFindMatches: (options) => {
+      void refreshFindMatches(options)
+    },
     updateFindCount,
     clearFindHighlights,
     scheduleFindHighlightPaint,
     openFindReplace,
     closeFindReplace,
-    findNext,
-    findPrevious,
-    replaceCurrentMatch,
-    replaceAllCurrentMatches,
+    findNext: () => {
+      void findNext()
+    },
+    findPrevious: () => {
+      void findPrevious()
+    },
+    replaceCurrentMatch: () => {
+      void replaceCurrentMatch()
+    },
+    replaceAllCurrentMatches: () => {
+      void replaceAllCurrentMatches()
+    },
     setup,
     isOpen: () => !dom.findReplaceBar.hidden,
   }

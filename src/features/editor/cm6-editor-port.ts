@@ -7,6 +7,7 @@ import {
   EditorView,
   keymap,
   lineNumbers,
+  gutters,
   highlightActiveLine,
   highlightActiveLineGutter,
   drawSelection,
@@ -145,7 +146,13 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
       // 大文档：去掉行号与当前行高亮，减 gutter/layer 开销
       return []
     }
-    return [lineNumbers(), highlightActiveLine(), highlightActiveLineGutter()]
+    // gutters({ fixed:false }) → 不用 position:sticky，避免 WebView2 下 gutter 不占 flex 宽叠到正文
+    return [
+      gutters({ fixed: false }),
+      lineNumbers(),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+    ]
   }
 
   const appKeymap = keymap.of([
@@ -202,8 +209,14 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
         height: '100%',
         minHeight: '0',
         fontSize: 'calc(14px * var(--content-scale))',
+        outline: 'none',
+        border: 'none',
       },
+      // 与 baseTheme 对齐并加固：gutter 必须与正文横排，避免叠在上方
       '.cm-scroller': {
+        display: 'flex',
+        flexDirection: 'row',
+        alignItems: 'flex-start',
         fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
         lineHeight: '1.75',
         overflow: 'auto',
@@ -213,23 +226,42 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
       '.cm-content': {
         padding: '18px 0',
         caretColor: 'var(--primary-deep)',
+        outline: 'none',
+        border: 'none',
+        boxShadow: 'none',
       },
       '.cm-line': {
         padding: '0 18px',
+        border: 'none',
+        outline: 'none',
+        boxShadow: 'none',
       },
       '&.cm-focused': {
         outline: 'none',
       },
       '.cm-gutters': {
+        display: 'flex',
+        flexDirection: 'row',
+        flexShrink: '0',
+        position: 'relative',
+        minWidth: '2.75em',
         background: 'transparent',
         border: 'none',
         color: 'var(--text-soft)',
+      },
+      '.cm-lineNumbers .cm-gutterElement': {
+        minWidth: '2em',
+        padding: '0 8px 0 10px',
+        textAlign: 'right',
       },
       '.cm-activeLineGutter': {
         background: 'transparent',
       },
       '.cm-activeLine': {
         background: 'rgba(37, 99, 235, 0.06)',
+        outline: 'none',
+        border: 'none',
+        boxShadow: 'none',
       },
       '.cm-find-match': {
         backgroundColor: 'rgba(253, 224, 71, 0.42)',

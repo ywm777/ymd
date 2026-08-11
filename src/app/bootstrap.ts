@@ -204,6 +204,12 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       onDocModeChanged: ({ medium, virtual }) => {
         editorPort.setLightChrome(medium || virtual)
       },
+      // 源码视图时预览 DOM 不在屏上：只维护 block map，避免整页渲染
+      isPreviewDomVisible: () => {
+        if (!dom.rawOutput.hidden) return false
+        if (dom.preview.hidden) return false
+        return true
+      },
     },
   )
   clearPreviewImageCache = previewCtl.clearPreviewImageCache
@@ -380,17 +386,10 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
     return true
   }
 
-  // 预览内容变更后使同步几何失效
-  const baseRenderPreview = previewCtl.renderPreview
-  renderPreview = (value, options) => {
-    baseRenderPreview(value, options)
-    if (options?.immediate) invalidateScrollMetrics()
-  }
-  const baseSchedulePreviewRender = previewCtl.schedulePreviewRender
-  schedulePreviewRender = (value) => {
-    baseSchedulePreviewRender(value)
-    invalidateScrollMetrics()
-  }
+  // 仅在预览真正完成渲染后由 onPreviewMetricsChanged 失效几何；
+  // 调度阶段不要 invalidate，否则每键触发滚动度量重测。
+  renderPreview = previewCtl.renderPreview
+  schedulePreviewRender = previewCtl.schedulePreviewRender
 
   const appearanceCtl = createAppearanceController(
     {

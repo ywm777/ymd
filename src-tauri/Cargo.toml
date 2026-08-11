@@ -15,6 +15,11 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 pathdiff = "0.2"
+# 文档引擎
+calamine = "0.26"
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
+docx-rs = "0.4"
+regex = "1"
 
 [features]
 # 默认编译时使用本地前端产物

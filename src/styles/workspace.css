@@ -697,6 +697,8 @@ body.is-reordering-projects * {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  /* 稳定滚动条占用宽度，避免 hover/激活时滚动条出现/消失导致列表宽度抖动 */
+  scrollbar-gutter: stable;
   padding: 6px;
 }
 .outline-item {
@@ -712,6 +714,8 @@ body.is-reordering-projects * {
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
+  /* 预留加粗空间，避免 is-active/level-1 切换 font-weight 时文本宽度跳变 */
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -723,7 +727,8 @@ body.is-reordering-projects * {
 .outline-item.is-active {
   background: rgba(37, 99, 235, 0.14);
   color: var(--primary-deep);
-  font-weight: 600;
+  /* 用颜色（透明背景）表达激活态，不改变 font-weight，避免文字宽度跳变 */
+  box-shadow: inset 2px 0 0 var(--primary-deep);
 }
 .outline-item:focus-visible {
   outline: 2px solid rgba(37, 99, 235, 0.34);
@@ -900,13 +905,31 @@ body.is-reordering-projects * {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   overflow: hidden;
+  /* 宿主只是容器，避免系统把整块当 textbox 画焦点框 */
+  outline: none !important;
 }
+/*
+ * 强制 CM 横向 gutter+正文布局。
+ * WebView2 偶发未及时注入 StyleModule 时，默认 block 会把行号叠在正文上方。
+ */
 #editor.cm-host .cm-editor {
+  display: flex !important;
+  flex-direction: column !important;
   height: 100%;
   min-height: 0;
   background: transparent;
+  outline: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+#editor.cm-host .cm-editor.cm-focused {
+  outline: none !important;
 }
 #editor.cm-host .cm-scroller {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
   height: 100%;
   min-height: 0;
   overflow: auto !important;
@@ -916,9 +939,86 @@ body.is-reordering-projects * {
   line-height: 1.75;
   tab-size: 2;
 }
+#editor.cm-host .cm-gutters,
+#editor.cm-host .cm-gutters-before {
+  display: flex !important;
+  flex-direction: row !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  /* 不用 sticky：WebView2 下 sticky gutter 可能不占 flex 宽，数字叠到正文 */
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
+  height: auto !important;
+  min-width: 2.75em;
+  width: auto !important;
+  max-width: none;
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  color: var(--text-soft);
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+#editor.cm-host .cm-gutter {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box;
+  min-height: 100%;
+  min-width: 2.25em;
+  overflow: visible;
+}
+#editor.cm-host .cm-lineNumbers .cm-gutterElement {
+  min-width: 2em;
+  padding: 0 8px 0 10px;
+  text-align: right;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
 #editor.cm-host .cm-content {
+  display: block !important;
+  position: relative !important;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  min-height: 100%;
+  box-sizing: border-box;
+  margin-left: 0 !important;
   color: var(--editor-text);
   caret-color: var(--primary-deep);
+  outline: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  -webkit-user-modify: read-write-plaintext-only;
+  z-index: 0;
+}
+#editor.cm-host .cm-content:focus,
+#editor.cm-host .cm-content:focus-visible,
+#editor.cm-host [contenteditable='true']:focus,
+#editor.cm-host [contenteditable='true']:focus-visible {
+  outline: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+#editor.cm-host .cm-line,
+#editor.cm-host .cm-line:focus,
+#editor.cm-host .cm-line:focus-visible {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+#editor.cm-host .cm-activeLine {
+  background: rgba(37, 99, 235, 0.06);
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+/* 禁止宿主 div 被当成可聚焦控件画出系统焦点框 */
+#editor.cm-host:focus,
+#editor.cm-host:focus-visible {
+  outline: none !important;
 }
 /* 中等文档：接近不透明纯色，避免滚动时与底层毛玻璃反复混合 */
 #editor.is-medium-doc,

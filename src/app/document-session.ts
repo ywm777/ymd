@@ -267,7 +267,8 @@ export function createDocumentSession(
       dom.wordCountEl.textContent = `${computeWordCount(text)} 字`
     }
 
-    if (options.immediate || text.length < 20_000) {
+    // 字数统计始终防抖：避免每个按键全量正则扫正文与预览抢帧
+    if (options.immediate && text.length < 4_000) {
       if (wordCountTimer) {
         clearTimeout(wordCountTimer)
         wordCountTimer = null
@@ -277,6 +278,7 @@ export function createDocumentSession(
     }
 
     if (wordCountTimer) clearTimeout(wordCountTimer)
+    const delay = text.length >= 40_000 ? 280 : text.length >= 8_000 ? 160 : 80
     wordCountTimer = setTimeout(() => {
       wordCountTimer = null
       const latest = dom.editor.getValue().trim()
@@ -286,7 +288,7 @@ export function createDocumentSession(
         return
       }
       dom.wordCountEl.textContent = `${computeWordCount(latest)} 字`
-    }, 180)
+    }, delay)
   }
 
   /** 载入/转换后强制回到文首 */
@@ -314,8 +316,8 @@ export function createDocumentSession(
     updateCount({ immediate: value.length < 20_000 })
     if (currentFile) deps.markDiskSaveBaseline(currentFile, value)
     deps.schedulePersist()
-    if (value.length >= 8_000) deps.scheduleOutlineRefresh()
-    else deps.refreshOutline()
+    // 打开/导入：大纲仅在可见时刷新；查找仅在面板打开时刷新
+    deps.scheduleOutlineRefresh()
     if (!dom.findReplaceBar.hidden) deps.refreshFindMatches({ keepIndex: false })
     deps.emitDocumentChanged?.({ text: value, immediate: true })
   }
@@ -419,10 +421,16 @@ export function createDocumentSession(
     dom.preview.hidden = !showPreview
     dom.rawOutput.hidden = showPreview
     // 切到原文时再同步内容，避免预览模式下双份大文本
-    if (!showPreview) dom.rawOutput.textContent = dom.editor.getValue()
-    else if (dom.rawOutput.textContent && dom.rawOutput.textContent.length > 20_000) {
-      // 回到预览后释放大文本节点，降低内存与滚动压力
-      dom.rawOutput.textContent = ''
+    if (!showPreview) {
+      dom.rawOutput.textContent = dom.editor.getValue()
+    } else {
+      if (dom.rawOutput.textContent && dom.rawOutput.textContent.length > 20_000) {
+        // 回到预览后释放大文本节点，降低内存与滚动压力
+        dom.rawOutput.textContent = ''
+      }
+      // 源码视图期间可能只更新了 block map；切回预览时强制补 DOM
+      // （previewDomStale 时 renderPreview 会整页/虚拟重建）
+      deps.renderPreview(dom.editor.getValue(), { immediate: true })
     }
     dom.outputViewToggle.dataset.view = view
     dom.outputViewToggle.setAttribute('aria-pressed', String(!showPreview))
