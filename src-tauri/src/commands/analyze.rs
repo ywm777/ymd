@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineInfo {
+    pub convert_any_document: bool,
     pub convert_xlsx: bool,
     pub convert_docx: bool,
     pub convert_markdown_html: bool,
@@ -22,6 +23,7 @@ pub struct EngineInfo {
 #[tauri::command]
 pub fn engine_info() -> EngineInfo {
     EngineInfo {
+        convert_any_document: true,
         convert_xlsx: true,
         convert_docx: true,
         convert_markdown_html: true,
@@ -106,8 +108,8 @@ pub fn parse_markdown_outline(source: &str) -> Vec<OutlineHeading> {
                     let text = prev.text.trim();
                     if !text.is_empty() {
                         let lead = prev.text.len() - prev.text.trim_start().len();
-                        let start = prev.utf16_offset
-                            + utf16_len(&prev.text[..lead.min(prev.text.len())]);
+                        let start =
+                            prev.utf16_offset + utf16_len(&prev.text[..lead.min(prev.text.len())]);
                         let end = start + utf16_len(text);
                         atx_and_setext.push(OutlineHeading {
                             level,
@@ -222,10 +224,7 @@ fn parse_fence_open(trimmed_start: &str) -> Option<(char, usize)> {
 
 fn fence_info_suffix_empty(trimmed_start: &str, marker: char, count: usize) -> bool {
     // 关闭围栏：仅 marker 重复 + 可选空白
-    let rest = trimmed_start
-        .chars()
-        .skip(count)
-        .collect::<String>();
+    let rest = trimmed_start.chars().skip(count).collect::<String>();
     let _ = marker;
     rest.trim().is_empty()
 }
@@ -457,12 +456,9 @@ fn split_numbered_toc(raw: &str) -> Option<(&str, &str)> {
         return None;
     }
     while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            i += 1;
-        } else if bytes[i] == b'.'
-            && i + 1 < bytes.len()
-            && bytes[i + 1].is_ascii_digit()
-        {
+        let is_numbering_char = bytes[i].is_ascii_digit()
+            || bytes[i] == b'.' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit();
+        if is_numbering_char {
             i += 1;
         } else {
             break;
@@ -570,9 +566,7 @@ impl Utf16IndexMap {
             map[i] = u;
             let next = i + c.len_utf8();
             // 多字节字符的中间 byte 也标为同一 utf16（正常不会用到）
-            for b in (i + 1)..next {
-                map[b] = u;
-            }
+            map[(i + 1)..next].fill(u);
             u += c.len_utf16();
         }
         map[source.len()] = u;
@@ -660,10 +654,7 @@ fn find_literal_matches(
             // 粗映射：用 char 比例 — 优先用 char index 截断
             let char_start = approx_char_index_for_lower(source, i);
             let char_end = approx_char_index_for_lower(source, i + nlen);
-            let start_byte = source_chars
-                .get(char_start)
-                .map(|(b, _)| *b)
-                .unwrap_or(0);
+            let start_byte = source_chars.get(char_start).map(|(b, _)| *b).unwrap_or(0);
             let end_byte = source_chars
                 .get(char_end)
                 .map(|(b, _)| *b)

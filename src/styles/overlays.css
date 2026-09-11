@@ -12,6 +12,35 @@
   color: var(--text-muted);
   font-size: 13px;
 }
+
+.task-cancel-btn {
+  min-height: 20px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, var(--border));
+  border-radius: 6px;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.task-cancel-btn[hidden] {
+  display: none !important;
+}
+
+.task-cancel-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+
+.task-cancel-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.task-cancel-btn:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
 .status-right { display: flex; align-items: center; gap: 10px; margin-left: auto; color: var(--text-soft); font-size: 12px; }
 #zoom-level { min-width: 42px; padding-left: 10px; border-left: 1px solid var(--border); text-align: right; }
 
@@ -282,6 +311,38 @@ body.is-busy { cursor: progress; }
   color: var(--text-soft);
   line-height: 1.5;
   white-space: normal;
+}
+.settings-menu .menu-section-label {
+  margin: 2px 0 0;
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--text-soft);
+}
+.settings-menu .layout-mode-item {
+  position: relative;
+  padding-left: 28px;
+}
+.settings-menu .layout-mode-check {
+  position: absolute;
+  left: 10px;
+  top: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgba(71, 85, 105, 0.35);
+}
+.settings-menu .layout-mode-item[aria-checked='true'] .layout-mode-check,
+.settings-menu .layout-mode-item.is-active .layout-mode-check {
+  background: var(--primary, #2563eb);
+  box-shadow: none;
+}
+.settings-menu .layout-mode-item[aria-checked='true'],
+.settings-menu .layout-mode-item.is-active {
+  color: var(--primary-deep);
+  background: rgba(37, 99, 235, 0.08);
 }
 
 /* ---------- 外观设置 ---------- */

@@ -27,3 +27,13 @@ Thumbs.db
 # 本地设计稿 / 源图标（不入库）
 /preview/
 /应用图标.png
+
+# 本地审计、参考素材与临时验证产物（不入库）
+/docs/design/
+/product-*-audit-*.md
+/anydoc-*/
+/1 (2).png
+/桌宠.png
+/牛牛原型图.png
+/scripts/move-window.ps1
+/.install-smoke/

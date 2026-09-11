@@ -1,6 +1,7 @@
 /** 会话草稿持久化：localStorage 元数据 + IndexedDB 大正文（无 DOM） */
 
 import { migrateLocalStorageKey, readLocalStorage } from '../lib/storage'
+import { shouldStoreSessionBody } from './session-policy'
 
 export const STATE_KEY = 'markflow:lastState'
 export const LEGACY_STATE_KEY = 'exchangemd:lastState'
@@ -80,11 +81,15 @@ export function buildSessionMeta(options: {
   currentFile: string | null
   draftFileName: string
   value: string
+  /** Office/PDF 原文态的正文只是浏览缓存，不能恢复为用户草稿 */
+  sourceMode?: boolean
 }): SessionMeta {
-  const hasPath = Boolean(options.currentFile)
   // 已关联磁盘文件：只存路径，正文以磁盘为准
-  // 未关联路径：必须存草稿正文
-  const shouldStoreBody = !hasPath
+  // 未关联路径：只存真正的用户草稿；Office/PDF 浏览缓存不得进入会话恢复
+  const shouldStoreBody = shouldStoreSessionBody({
+    currentFile: options.currentFile,
+    sourceMode: options.sourceMode === true,
+  })
   const contentInDb = shouldStoreBody && options.value.length > SESSION_INLINE_MAX_CHARS
   return {
     version: 2,

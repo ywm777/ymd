@@ -1,6 +1,7 @@
 /** 状态栏 / 忙碌态 / Toast / 应用内对话框 */
 
 export type AppDialogMode = 'alert' | 'confirm' | 'prompt'
+export type AppDialogDecision = 'confirm' | 'secondary' | 'cancel'
 
 export type AppDialogOptions = {
   title?: string
@@ -9,6 +10,7 @@ export type AppDialogOptions = {
   placeholder?: string
   confirmText?: string
   cancelText?: string
+  secondaryText?: string
   danger?: boolean
   /** prompt 时是否允许空字符串提交 */
   allowEmpty?: boolean
@@ -24,6 +26,7 @@ export type StatusDom = {
   appDialogField: HTMLElement
   appDialogFieldLabel: HTMLElement
   appDialogInput: HTMLInputElement
+  appDialogSecondary: HTMLButtonElement
   appDialogCancel: HTMLButtonElement
   appDialogConfirm: HTMLButtonElement
 }
@@ -41,6 +44,10 @@ export type StatusService = {
     message: string,
     options?: Omit<AppDialogOptions, 'message' | 'defaultValue' | 'placeholder' | 'allowEmpty'>,
   ) => Promise<boolean>
+  appDecision: (
+    message: string,
+    options: Omit<AppDialogOptions, 'message' | 'defaultValue' | 'placeholder' | 'allowEmpty'> & { secondaryText: string },
+  ) => Promise<AppDialogDecision>
   appPrompt: (
     message: string,
     defaultValue?: string,
@@ -70,8 +77,11 @@ export function createStatusService(dom: StatusDom): StatusService {
     })
   }
 
-  /** 底部浮层提示：产品要求不再展示，统一静默（状态栏 setStatus 仍可用） */
-  function showToast(_message: string, _type: 'success' | 'error' | 'info' = 'info') {
+  /**
+   * 历史 API 名：浮层 toast 已关闭，**统一落到状态栏**，避免调用方误以为用户已看到提示。
+   * 新代码优先 `setStatus`；保留本函数以免大面积改调用点。
+   */
+  function showToast(message: string, _type: 'success' | 'error' | 'info' = 'info') {
     if (toastTimer) {
       clearTimeout(toastTimer)
       toastTimer = null
@@ -79,6 +89,7 @@ export function createStatusService(dom: StatusDom): StatusService {
     dom.toastEl.textContent = ''
     dom.toastEl.className = 'toast'
     dom.toastEl.hidden = true
+    if (message && message.trim()) setStatus(message)
   }
 
   function closeAppDialog(result: string | boolean | null) {
@@ -109,6 +120,8 @@ export function createStatusService(dom: StatusDom): StatusService {
       const isAlert = mode === 'alert'
       dom.appDialogField.hidden = !isPrompt
       dom.appDialogCancel.hidden = isAlert
+      dom.appDialogSecondary.hidden = isAlert || !options.secondaryText
+      dom.appDialogSecondary.textContent = options.secondaryText || '不保存'
       dom.appDialogConfirm.textContent = confirmText
       dom.appDialogCancel.textContent = cancelText
       dom.appDialog.classList.toggle('is-danger', Boolean(options.danger))
@@ -144,6 +157,11 @@ export function createStatusService(dom: StatusDom): StatusService {
         cleanup()
         closeAppDialog(true)
       }
+      const onSecondaryClick = (event: Event) => {
+        event.preventDefault()
+        cleanup()
+        closeAppDialog('secondary')
+      }
       const onDialogCancel = (event: Event) => {
         // Esc / 关闭：等同取消
         event.preventDefault()
@@ -157,12 +175,14 @@ export function createStatusService(dom: StatusDom): StatusService {
       }
       const cleanup = () => {
         dom.appDialogCancel.removeEventListener('click', onCancelClick)
+        dom.appDialogSecondary.removeEventListener('click', onSecondaryClick)
         dom.appDialogForm.removeEventListener('submit', onSubmit)
         dom.appDialog.removeEventListener('cancel', onDialogCancel)
         dom.appDialog.removeEventListener('click', onBackdropClick)
       }
 
       dom.appDialogCancel.addEventListener('click', onCancelClick)
+      dom.appDialogSecondary.addEventListener('click', onSecondaryClick)
       dom.appDialogForm.addEventListener('submit', onSubmit)
       dom.appDialog.addEventListener('cancel', onDialogCancel)
       dom.appDialog.addEventListener('click', onBackdropClick)
@@ -194,6 +214,16 @@ export function createStatusService(dom: StatusDom): StatusService {
     return result === true
   }
 
+  async function appDecision(
+    message: string,
+    options: Omit<AppDialogOptions, 'message' | 'defaultValue' | 'placeholder' | 'allowEmpty'> & { secondaryText: string },
+  ): Promise<AppDialogDecision> {
+    const result = await openAppDialog('confirm', { ...options, message })
+    if (result === true) return 'confirm'
+    if (result === 'secondary') return 'secondary'
+    return 'cancel'
+  }
+
   async function appPrompt(
     message: string,
     defaultValue = '',
@@ -214,6 +244,7 @@ export function createStatusService(dom: StatusDom): StatusService {
     openAppDialog,
     appAlert,
     appConfirm,
+    appDecision,
     appPrompt,
     isBusy: () => busy,
   }

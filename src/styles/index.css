@@ -4,3 +4,5 @@
 @import './workspace.css';
 @import './overlays.css';
 @import './window.css';
+@import './settings-workspace.css';
+@import './editor-shell.css';

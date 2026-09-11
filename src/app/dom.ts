@@ -3,6 +3,7 @@
 export type AppDom = {
   editor: HTMLElement
   editorPanel: HTMLElement
+  contentStageBody: HTMLElement
   inputEmptyState: HTMLElement
   inputEmptyBrowseBtn: HTMLButtonElement
   inputDropOverlay: HTMLElement
@@ -10,8 +11,8 @@ export type AppDom = {
   inputDropHint: HTMLElement
   preview: HTMLElement
   rawOutput: HTMLElement
-  outputViewToggle: HTMLButtonElement
   statusEl: HTMLElement
+  taskCancelBtn: HTMLButtonElement
   wordCountEl: HTMLElement
   zoomLevelEl: HTMLElement
   toastEl: HTMLElement
@@ -22,13 +23,12 @@ export type AppDom = {
   appDialogField: HTMLElement
   appDialogFieldLabel: HTMLElement
   appDialogInput: HTMLInputElement
+  appDialogSecondary: HTMLButtonElement
   appDialogCancel: HTMLButtonElement
   appDialogConfirm: HTMLButtonElement
   customBackground: HTMLElement
   backgroundImage: HTMLImageElement
   backgroundVideo: HTMLVideoElement
-  appearanceDialog: HTMLDialogElement
-  appearanceSettingsBtn: HTMLButtonElement
   chooseBackgroundBtn: HTMLButtonElement
   clearBackgroundBtn: HTMLButtonElement
   backgroundFileInput: HTMLInputElement
@@ -66,12 +66,15 @@ export type AppDom = {
   quickExportBtn: HTMLButtonElement
   quickExportMenu: HTMLElement
   settingsBtn: HTMLElement
-  settingsMenu: HTMLElement
+  settingsWorkspace: HTMLElement
+  settingsCloseBtn: HTMLButtonElement
+  settingsSearchInput: HTMLInputElement
+  settingsSearchEmpty: HTMLElement
+  settingsSaveStatus: HTMLElement
   workspace: HTMLElement
-  splitter: HTMLElement
   fileTreeSplitter: HTMLElement
-  editorToggleBtn: HTMLButtonElement
-  editorToggleLabel: HTMLElement
+  /** 固定栏：源码/预览切换 */
+  surfaceToggle: HTMLButtonElement
   windowTitlebar: HTMLElement
   windowDocumentTitle: HTMLElement
   windowDocumentTitleInput: HTMLInputElement
@@ -91,14 +94,9 @@ export type AppDom = {
   replaceAllBtn: HTMLButtonElement
   findOpenBtn: HTMLButtonElement
   findHighlightLayer: HTMLElement
-  outlineToggleBtn: HTMLButtonElement
-  outlinePanel: HTMLElement
-  outlineList: HTMLElement
-  outlineEmpty: HTMLElement
   sourceTypeBadge: HTMLElement
   sourceView: HTMLElement
   sourceViewContent: HTMLElement
-  convertToMdBtn: HTMLButtonElement
 }
 
 function q<T extends Element>(selector: string): T {
@@ -113,6 +111,7 @@ export function queryAppDom(): AppDom {
   return {
     editor: q<HTMLElement>('#editor'),
     editorPanel: q<HTMLElement>('#editor-panel'),
+    contentStageBody: q<HTMLElement>('#content-stage-body'),
     inputEmptyState: q<HTMLElement>('#input-empty-state'),
     inputEmptyBrowseBtn: q<HTMLButtonElement>('#input-empty-browse-btn'),
     inputDropOverlay: q<HTMLElement>('#input-drop-overlay'),
@@ -120,8 +119,8 @@ export function queryAppDom(): AppDom {
     inputDropHint: q<HTMLElement>('#input-drop-hint'),
     preview: q<HTMLElement>('#preview'),
     rawOutput: q<HTMLElement>('#raw-output'),
-    outputViewToggle: q<HTMLButtonElement>('#output-view-toggle'),
     statusEl: q<HTMLElement>('#status'),
+    taskCancelBtn: q<HTMLButtonElement>('#task-cancel-btn'),
     wordCountEl: q<HTMLElement>('#word-count'),
     zoomLevelEl: q<HTMLElement>('#zoom-level'),
     toastEl: q<HTMLElement>('#toast'),
@@ -132,13 +131,12 @@ export function queryAppDom(): AppDom {
     appDialogField: q<HTMLElement>('#app-dialog-field'),
     appDialogFieldLabel: q<HTMLElement>('#app-dialog-field-label'),
     appDialogInput: q<HTMLInputElement>('#app-dialog-input'),
+    appDialogSecondary: q<HTMLButtonElement>('#app-dialog-secondary'),
     appDialogCancel: q<HTMLButtonElement>('#app-dialog-cancel'),
     appDialogConfirm: q<HTMLButtonElement>('#app-dialog-confirm'),
     customBackground: q<HTMLElement>('#custom-background'),
     backgroundImage: q<HTMLImageElement>('#background-image'),
     backgroundVideo: q<HTMLVideoElement>('#background-video'),
-    appearanceDialog: q<HTMLDialogElement>('#appearance-dialog'),
-    appearanceSettingsBtn: q<HTMLButtonElement>('#appearance-settings-btn'),
     chooseBackgroundBtn: q<HTMLButtonElement>('#choose-background-btn'),
     clearBackgroundBtn: q<HTMLButtonElement>('#clear-background-btn'),
     backgroundFileInput: q<HTMLInputElement>('#background-file-input'),
@@ -176,12 +174,14 @@ export function queryAppDom(): AppDom {
     quickExportBtn: q<HTMLButtonElement>('#quick-export-btn'),
     quickExportMenu: q<HTMLElement>('#quick-export-menu'),
     settingsBtn: q<HTMLElement>('#settings-btn'),
-    settingsMenu: q<HTMLElement>('#settings-menu'),
+    settingsWorkspace: q<HTMLElement>('#settings-workspace'),
+    settingsCloseBtn: q<HTMLButtonElement>('#settings-close-btn'),
+    settingsSearchInput: q<HTMLInputElement>('#settings-search-input'),
+    settingsSearchEmpty: q<HTMLElement>('#settings-search-empty'),
+    settingsSaveStatus: q<HTMLElement>('#settings-save-status'),
     workspace: q<HTMLElement>('#workspace'),
-    splitter: q<HTMLElement>('#splitter'),
     fileTreeSplitter: q<HTMLElement>('#file-tree-splitter'),
-    editorToggleBtn: q<HTMLButtonElement>('#editor-toggle-btn'),
-    editorToggleLabel: q<HTMLElement>('#editor-toggle-label'),
+    surfaceToggle: q<HTMLButtonElement>('#surface-toggle'),
     windowTitlebar: q<HTMLElement>('#window-titlebar'),
     windowDocumentTitle: q<HTMLElement>('#window-document-title'),
     windowDocumentTitleInput: q<HTMLInputElement>('#window-document-title-input'),
@@ -201,13 +201,8 @@ export function queryAppDom(): AppDom {
     replaceAllBtn: q<HTMLButtonElement>('#replace-all-btn'),
     findOpenBtn: q<HTMLButtonElement>('#find-open-btn'),
     findHighlightLayer: q<HTMLElement>('#find-highlight-layer'),
-    outlineToggleBtn: q<HTMLButtonElement>('#outline-toggle-btn'),
-    outlinePanel: q<HTMLElement>('#outline-panel'),
-    outlineList: q<HTMLElement>('#outline-list'),
-    outlineEmpty: q<HTMLElement>('#outline-empty'),
     sourceTypeBadge: q<HTMLElement>('#source-type-badge'),
     sourceView: q<HTMLElement>('#source-view'),
     sourceViewContent: q<HTMLElement>('#source-view-content'),
-    convertToMdBtn: q<HTMLButtonElement>('#convert-to-md-btn'),
   }
 }

@@ -5,11 +5,13 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::Manager;
 
+use crate::commands::fs::atomic_write;
+
 const WINDOW_GEOMETRY_FILE: &str = "window-geometry.json";
-const PREFERRED_WINDOW_WIDTH: f64 = 1380.0;
-const PREFERRED_WINDOW_HEIGHT: f64 = 860.0;
-const DESIGN_MIN_WIDTH: f64 = 960.0;
-const DESIGN_MIN_HEIGHT: f64 = 640.0;
+const PREFERRED_WINDOW_WIDTH: f64 = 1100.0;
+const PREFERRED_WINDOW_HEIGHT: f64 = 720.0;
+const DESIGN_MIN_WIDTH: f64 = 800.0;
+const DESIGN_MIN_HEIGHT: f64 = 560.0;
 
 /// 与前端 markflow:windowGeometry 对齐（逻辑像素）
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,7 +59,7 @@ fn save_window_geometry_file(
         fs::create_dir_all(parent).map_err(|e| format!("创建数据目录失败：{e}"))?;
     }
     let raw = serde_json::to_string(geometry).map_err(|e| format!("序列化窗口几何失败：{e}"))?;
-    fs::write(&path, raw).map_err(|e| format!("写入窗口几何失败：{e}"))
+    atomic_write(&path, raw.as_bytes()).map_err(|e| format!("写入窗口几何失败：{e}"))
 }
 
 fn read_work_area_logical(window: &tauri::WebviewWindow) -> (f64, f64, f64, f64) {
@@ -113,16 +115,35 @@ fn clamp_geometry_to_work(
     let max_h = (work_h - margin).max(min_h);
     let width = clamp_f64(geo.width.round(), min_w, max_w);
     let height = clamp_f64(geo.height.round(), min_h, max_h);
-    let min_visible = 48.0;
-    let max_x = work_x + work_w - min_visible;
-    let max_y = work_y + work_h - min_visible;
-    let min_x = work_x + min_visible - width;
+    // 至少保证标题栏大部分在工作区内，避免只露出一条边时用户点不到
+    let min_visible_w = (width * 0.4).clamp(160.0, 480.0);
+    let min_visible_h = 72.0; // 标题栏 + 一点内容
+    let max_x = work_x + work_w - min_visible_w;
+    let max_y = work_y + work_h - min_visible_h;
+    let min_x = work_x + min_visible_w - width;
+    // 顶部不允许跑出工作区，否则系统标题栏拖不动
     let min_y = work_y;
+    // 若记忆坐标仍会把窗口大部分甩出屏外，回落到工作区居中
+    let raw_x = geo.x.round();
+    let raw_y = geo.y.round();
+    let fully_off = raw_x + width < work_x + 8.0
+        || raw_x > work_x + work_w - 8.0
+        || raw_y + height < work_y + 8.0
+        || raw_y > work_y + work_h - 8.0;
+    if fully_off {
+        return WindowGeometry {
+            width,
+            height,
+            x: (work_x + (work_w - width) / 2.0).round(),
+            y: (work_y + (work_h - height) / 2.0).round(),
+            maximized: false,
+        };
+    }
     WindowGeometry {
         width,
         height,
-        x: clamp_f64(geo.x.round(), min_x, max_x),
-        y: clamp_f64(geo.y.round(), min_y, max_y),
+        x: clamp_f64(raw_x, min_x, max_x),
+        y: clamp_f64(raw_y, min_y, max_y),
         maximized: geo.maximized,
     }
 }
@@ -158,10 +179,20 @@ pub fn apply_window_geometry_before_show(app: &tauri::AppHandle, window: &tauri:
 pub fn save_window_geometry(app: tauri::AppHandle, geometry: WindowGeometry) -> Result<(), String> {
     if !geometry.width.is_finite()
         || !geometry.height.is_finite()
+        || !geometry.x.is_finite()
+        || !geometry.y.is_finite()
         || geometry.width < 200.0
         || geometry.height < 160.0
     {
         return Err("无效的窗口尺寸".into());
     }
-    save_window_geometry_file(&app, &geometry)
+    // 保存时也按主屏工作区钳制，防止前端/拖拽把屏外坐标持久化
+    let sanitized = if let Some(window) = app.get_webview_window("main") {
+        let (work_w, work_h, work_x, work_y) = read_work_area_logical(&window);
+        let (_aw, _ah, min_w, min_h) = compute_adaptive_size(work_w, work_h);
+        clamp_geometry_to_work(&geometry, work_w, work_h, work_x, work_y, min_w, min_h)
+    } else {
+        geometry
+    };
+    save_window_geometry_file(&app, &sanitized)
 }

@@ -2,6 +2,11 @@
 import { markdownToDocxBlob, docxToMarkdown, xlsxToMarkdown } from '../src/lib/convert.ts'
 import { buildHtmlDocument } from '../src/lib/markdown.ts'
 import { normalizeTocLabel, parseMarkdownOutline } from '../src/lib/markdown-outline.ts'
+import {
+  documentFormatFromPath,
+  documentKindLabel,
+  importFileKind,
+} from '../src/core/file-kinds.ts'
 import * as XLSX from 'xlsx'
 import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, WidthType } from 'docx'
 import mammoth from 'mammoth'
@@ -12,6 +17,16 @@ function check(name, cond) {
   if (cond) { pass++; console.log('  ✓', name) }
   else { fail++; console.error('  ✗', name) }
 }
+
+console.log('测试：anydoc 导入格式路由')
+check('DOCX 默认进入 anydoc 通用导入', importFileKind('report.docx') === 'document')
+check('XLSX 默认进入 anydoc 通用导入', importFileKind('sheet.xlsx') === 'document')
+check('PPTX 进入通用文档导入', importFileKind('slides.pptx') === 'document')
+check('PDF 进入通用文档导入', importFileKind('paper.PDF') === 'document')
+check('RTF 进入通用文档导入', importFileKind('notes.rtf') === 'document')
+check('不支持的二进制文件被拒绝', importFileKind('payload.bin') === null)
+check('CSV 文件名提供显式格式', documentFormatFromPath('table.csv') === 'csv')
+check('演示文稿显示友好名称', documentKindLabel('slides.pptx') === 'PowerPoint')
 
 // 1) Markdown → HTML 文档
 console.log('测试：Markdown → HTML')

@@ -151,7 +151,7 @@ export function createWorkspaceTreeController(
         void renderWorkspaceTree()
       } else if (kind === 'markdown') {
         void deps.openMarkdownPath(path).catch((error) => deps.showToast(`打开失败：${errMsg(error)}`, 'error'))
-      } else if (kind === 'docx' || kind === 'xlsx') {
+      } else if (kind === 'docx' || kind === 'xlsx' || kind === 'document') {
         void deps.importDroppedPath(path).catch((error) => deps.showToast(`打开失败：${errMsg(error)}`, 'error'))
       } else if (kind === 'image') {
         void insertImageFromPath(path).catch((error) => deps.showToast(`插入图片失败：${errMsg(error)}`, 'error'))

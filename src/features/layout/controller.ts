@@ -1,13 +1,18 @@
-/** 分栏布局、文件树显隐、阅读模式（滚动同步见 viewport-sync） */
+/**
+ * 工作区布局：固定单区 + 主表面（源码 | 预览）+ 文件树。
+ *
+ * 产品收敛：不再提供左右分屏；editor/preview 同一区域切换。
+ */
 
 import {
   migrateLayoutKeys,
-  getSavedSplitPercent,
-  setSavedSplitPercent,
   getSavedFileTreeWidth,
   setSavedFileTreeWidth,
   isFileTreeHidden,
   setFileTreeHidden,
+  getMainSurface,
+  setMainSurface as persistMainSurface,
+  type MainSurface,
 } from '../../core/layout'
 import type { EditorPort } from '../editor/editor-port'
 
@@ -16,28 +21,38 @@ export type LayoutDom = {
   preview: HTMLElement
   fileTreeToggleBtn: HTMLButtonElement
   workspace: HTMLElement
-  splitter: HTMLElement
   fileTreeSplitter: HTMLElement
-  editorToggleBtn: HTMLButtonElement
-  editorToggleLabel: HTMLElement
+  /** 单区源码/预览切换（与 output-view-toggle 同款） */
+  surfaceToggle?: HTMLButtonElement
 }
 
 export type LayoutDeps = {
-  /** 布局尺寸变化时通知（ViewportSync 重测） */
   onLayoutMetricsChanged?: () => void
+  /** 切到预览表面时强制刷预览 DOM */
+  onRevealPreview?: () => void
 }
 
 export type LayoutController = {
   toggleFileTree: () => void
+  getMainSurface: () => MainSurface
+  setMainSurface: (surface: MainSurface) => void
+  toggleMainSurface: () => void
+  /** 当前是否预览表面（旧 isReadingChrome） */
+  isReadingChrome: () => boolean
+  isPreviewPaneVisible: () => boolean
+  /** 始终单区 */
+  getWorkspaceLayoutMode: () => 'single'
+  setWorkspaceLayoutMode: (mode: 'single' | 'split') => void
   /**
-   * 桌面 / 默认程序「带文件打开」时的界面：
-   * 文档优先双栏、退出阅读模式、收起文件树（仅本次，不改全局树偏好）。
+   * 外部打开文件：保证源码可编辑、收起文件树（仅本次）。
    */
   applyExternalFileOpenLayout: () => void
   setup: () => void
 }
 
 export function createLayoutController(dom: LayoutDom, deps: LayoutDeps = {}): LayoutController {
+  let mainSurface: MainSurface = 'editor'
+
   function notifyMetrics() {
     deps.onLayoutMetricsChanged?.()
   }
@@ -55,67 +70,78 @@ export function createLayoutController(dom: LayoutDom, deps: LayoutDeps = {}): L
     notifyMetrics()
   }
 
-  function applySplit(pct: number): number {
-    const clamped = Math.min(80, Math.max(20, pct))
-    dom.workspace.style.setProperty('--split', `${clamped}%`)
-    notifyMetrics()
-    return clamped
-  }
-
-  function resetSplit() {
-    const split = applySplit(50)
-    setSavedSplitPercent(split)
-  }
-
   function applyFileTreeWidth(width: number): number {
-    const max = Math.max(160, Math.min(640, dom.workspace.clientWidth - 530))
+    const max = Math.max(160, Math.min(640, dom.workspace.clientWidth - 320))
     const clamped = Math.min(max, Math.max(160, width))
     dom.workspace.style.setProperty('--tree-width', `${clamped}px`)
     notifyMetrics()
     return clamped
   }
 
-  function setEditorVisible(visible: boolean) {
-    const hidden = !visible
-    dom.workspace.classList.toggle('editor-hidden', hidden)
-    dom.workspace.classList.toggle('is-reading-mode', hidden)
-    dom.editorToggleBtn.setAttribute('aria-expanded', String(visible))
-    if (dom.editorToggleLabel) {
-      dom.editorToggleLabel.textContent = hidden ? '编辑模式' : '阅读模式'
+  function syncSurfaceToggle() {
+    const btn = dom.surfaceToggle
+    if (!btn) return
+    btn.hidden = false
+    btn.setAttribute('aria-hidden', 'false')
+    // data-view：preview | source，与既有 output-view-toggle 样式一致
+    const view = mainSurface === 'editor' ? 'source' : 'preview'
+    btn.dataset.view = view
+    const isSource = view === 'source'
+    btn.setAttribute('aria-pressed', String(isSource))
+    btn.setAttribute(
+      'aria-label',
+      isSource
+        ? '当前为源码，点击切换至预览'
+        : '当前为预览，点击切换至源码',
+    )
+    btn.title = isSource ? '切换至预览' : '切换至源码'
+  }
+
+  function applyLayoutChrome() {
+    const ws = dom.workspace
+    const reading = mainSurface === 'preview'
+    const singleEditor = mainSurface === 'editor'
+
+    // 固定单区 class
+    ws.classList.add('pane-single')
+    ws.classList.remove('pane-split')
+    ws.classList.toggle('main-editor', singleEditor)
+    ws.classList.toggle('main-preview', reading)
+    ws.classList.toggle('editor-hidden', reading)
+    ws.classList.toggle('is-reading-mode', reading)
+
+    const stageHeader = document.getElementById('content-stage-header')
+    if (stageHeader) {
+      stageHeader.hidden = false
+      stageHeader.removeAttribute('hidden')
     }
-    dom.editorToggleBtn.title = hidden ? '显示编辑区' : '阅读模式（仅预览）'
+
+    syncSurfaceToggle()
     notifyMetrics()
   }
 
-  /** 外部文件打开：文档优先，不写全局 fileTreeHidden 偏好 */
-  function applyExternalFileOpenLayout() {
-    setEditorVisible(true)
-    setFileTreeVisible(false)
-    // 不调用 setFileTreeHidden —— 仅本次会话
+  function setMainSurface(surface: MainSurface) {
+    if (surface !== 'editor' && surface !== 'preview') return
+    const prev = mainSurface
+    mainSurface = surface
+    persistMainSurface(surface)
+    applyLayoutChrome()
+    if (surface === 'preview' && prev !== 'preview') {
+      deps.onRevealPreview?.()
+    }
   }
 
-  function startDrag(startX: number) {
-    const startPct = parseFloat(dom.workspace.style.getPropertyValue('--split')) || 50
-    const rect = dom.workspace.getBoundingClientRect()
-    const treeW = parseFloat(dom.workspace.style.getPropertyValue('--tree-width')) || 230
-    const treeHidden = dom.workspace.classList.contains('file-tree-hidden')
-    const contentLeft = treeHidden ? rect.left : rect.left + treeW
-    const contentWidth = Math.max(1, rect.right - contentLeft)
-    dom.splitter.classList.add('dragging')
-    document.body.style.cursor = 'col-resize'
-    const onMove = (ev: MouseEvent) => {
-      const x = ev.clientX - contentLeft
-      applySplit((x / contentWidth) * 100)
+  function toggleMainSurface() {
+    setMainSurface(mainSurface === 'editor' ? 'preview' : 'editor')
+  }
+
+  function applyExternalFileOpenLayout() {
+    // 外部打开文件：本次切到编辑便于修改，但不持久化——避免覆盖用户的默认预览偏好
+    if (mainSurface === 'preview') {
+      mainSurface = 'editor'
     }
-    const onUp = () => {
-      dom.splitter.classList.remove('dragging')
-      document.body.style.cursor = ''
-      setSavedSplitPercent(parseFloat(dom.workspace.style.getPropertyValue('--split')) || startPct)
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
+    applyLayoutChrome()
+    setFileTreeVisible(false)
   }
 
   function startFileTreeDrag(_startX: number) {
@@ -139,46 +165,17 @@ export function createLayoutController(dom: LayoutDom, deps: LayoutDeps = {}): L
     migrateLayoutKeys()
     setFileTreeVisible(!isFileTreeHidden())
 
-    const savedSplit = getSavedSplitPercent()
-    if (savedSplit != null) applySplit(savedSplit)
     const savedFileTreeWidth = getSavedFileTreeWidth()
     if (savedFileTreeWidth != null) applyFileTreeWidth(savedFileTreeWidth)
 
-    // 阅读模式
-    const editorHidden = dom.workspace.classList.contains('editor-hidden')
-    setEditorVisible(!editorHidden)
-    dom.editorToggleBtn.addEventListener('click', () => {
-      const visible = dom.workspace.classList.contains('editor-hidden')
-      setEditorVisible(visible)
-    })
+    mainSurface = getMainSurface()
+    applyLayoutChrome()
 
     dom.fileTreeToggleBtn.addEventListener('click', toggleFileTree)
 
-    dom.splitter.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-      startDrag(e.clientX)
-    })
-    dom.splitter.addEventListener('dblclick', (e) => {
-      e.preventDefault()
-      resetSplit()
-    })
     dom.fileTreeSplitter.addEventListener('mousedown', (e) => {
       e.preventDefault()
       startFileTreeDrag(e.clientX)
-    })
-
-    dom.splitter.addEventListener('keydown', (e) => {
-      const cur = parseFloat(dom.workspace.style.getPropertyValue('--split')) || 50
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        setSavedSplitPercent(applySplit(cur - 2))
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        setSavedSplitPercent(applySplit(cur + 2))
-      } else if (e.key === 'Home') {
-        e.preventDefault()
-        resetSplit()
-      }
     })
     dom.fileTreeSplitter.addEventListener('keydown', (e) => {
       const current = parseFloat(dom.workspace.style.getPropertyValue('--tree-width')) || 230
@@ -190,10 +187,24 @@ export function createLayoutController(dom: LayoutDom, deps: LayoutDeps = {}): L
         setSavedFileTreeWidth(applyFileTreeWidth(current + 20))
       }
     })
+
+    dom.surfaceToggle?.addEventListener('click', () => {
+      toggleMainSurface()
+    })
   }
 
   return {
     toggleFileTree,
+    getMainSurface: () => mainSurface,
+    setMainSurface,
+    toggleMainSurface,
+    isReadingChrome: () => mainSurface === 'preview',
+    isPreviewPaneVisible: () => mainSurface === 'preview',
+    getWorkspaceLayoutMode: () => 'single',
+    setWorkspaceLayoutMode: () => {
+      // 已取消分屏：忽略，保持单区
+      applyLayoutChrome()
+    },
     applyExternalFileOpenLayout,
     setup,
   }

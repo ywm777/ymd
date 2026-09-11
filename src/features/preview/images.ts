@@ -1,7 +1,16 @@
 /** 预览区相对路径图片解析辅助（纯函数） */
 
+/** 本地相对路径（含中文目录）；排除 http(s)/data/blob/file 与绝对盘符 */
 export function isRelativeImageSource(source: string) {
-  return source.length > 0 && !/^(?:[a-z]+:|\/|#)/i.test(source)
+  const s = source.trim()
+  if (!s) return false
+  if (/^(?:https?:|data:|blob:|file:|mailto:|#)/i.test(s)) return false
+  if (/^(?:word|excel)-image(?:-\d+)?$/i.test(s)) return false
+  // Windows 绝对路径 D:\ 或 \\server
+  if (/^[a-zA-Z]:[\\/]/.test(s) || s.startsWith('\\\\')) return false
+  // Unix 绝对路径
+  if (s.startsWith('/')) return false
+  return true
 }
 
 export function imageMimeType(source: string) {
@@ -15,6 +24,7 @@ export function imageMimeType(source: string) {
       webp: 'image/webp',
       bmp: 'image/bmp',
       svg: 'image/svg+xml',
+      avif: 'image/avif',
     } as Record<string, string>
   )[extension || ''] || 'application/octet-stream'
 }

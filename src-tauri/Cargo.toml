@@ -1,6 +1,6 @@
 [package]
 name = "markflow"
-version = "1.0.0"
+version = "1.1.0"
 description = "MarkFlow 文档转换工作台"
 authors = ["MarkFlow"]
 edition = "2021"
@@ -15,11 +15,20 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 pathdiff = "0.2"
+atomic-write-file = "0.3.0"
+trash = "5.2.7"
 # 文档引擎
+anydoc = "0.2.3"
 calamine = "0.26"
 pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
 docx-rs = "0.4"
+# 与 docx-rs 同版：本地图片尺寸识别与 JPEG/GIF/WebP→PNG，供 Word 嵌入
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# Excel 内嵌图：读取 xl/media 与 drawing 关系
+zip = "2"
 regex = "1"
+# 图片压缩并行：Word 含大量图时按核数分摊解码/重编码
+rayon = "1"
 
 [features]
 # 默认编译时使用本地前端产物

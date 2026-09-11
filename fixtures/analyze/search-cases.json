@@ -1,0 +1,58 @@
+[
+  {
+    "id": "literal-ci",
+    "source": "Hello hello HELLO",
+    "options": { "query": "hello", "caseSensitive": false, "useRegex": false },
+    "matches": [
+      { "start": 0, "end": 5 },
+      { "start": 6, "end": 11 },
+      { "start": 12, "end": 17 }
+    ]
+  },
+  {
+    "id": "literal-cs",
+    "source": "Hello hello HELLO",
+    "options": { "query": "hello", "caseSensitive": true, "useRegex": false },
+    "matches": [
+      { "start": 6, "end": 11 }
+    ]
+  },
+  {
+    "id": "cjk-utf16",
+    "source": "你好世界",
+    "options": { "query": "好世", "caseSensitive": true, "useRegex": false },
+    "matches": [
+      { "start": 1, "end": 3 }
+    ]
+  },
+  {
+    "id": "emoji-utf16",
+    "source": "a😀b",
+    "options": { "query": "😀", "caseSensitive": true, "useRegex": false },
+    "matches": [
+      { "start": 1, "end": 3 }
+    ]
+  },
+  {
+    "id": "regex-simple",
+    "source": "a1 b22 c3",
+    "options": { "query": "\\d+", "caseSensitive": true, "useRegex": true },
+    "matches": [
+      { "start": 1, "end": 2 },
+      { "start": 4, "end": 6 },
+      { "start": 8, "end": 9 }
+    ]
+  },
+  {
+    "id": "regex-invalid",
+    "source": "abc",
+    "options": { "query": "(", "caseSensitive": false, "useRegex": true },
+    "matches": []
+  },
+  {
+    "id": "empty-query",
+    "source": "abc",
+    "options": { "query": "", "caseSensitive": false, "useRegex": false },
+    "matches": []
+  }
+]

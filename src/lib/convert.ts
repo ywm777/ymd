@@ -203,6 +203,10 @@ export function xlsxToSourceAndMarkdown(arrayBuffer: ArrayBuffer): { html: strin
   }
 }
 
+/** 与桌面 Rust 导出对齐的 Word 默认字体 */
+const DOCX_BODY_FONT = { ascii: 'Calibri', eastAsia: '宋体', hAnsi: 'Calibri', cs: 'Calibri' }
+const DOCX_MONO_FONT = { ascii: 'Consolas', eastAsia: '微软雅黑', hAnsi: 'Consolas', cs: 'Consolas' }
+
 /** Markdown → Word(.docx)：逐行解析，用 docx 库构建真实 .docx */
 export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
   const children: any[] = []
@@ -226,6 +230,7 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
         new Paragraph({
           children: parseInlineRuns(headingMatch[2]),
           heading: headingLevel(level),
+          spacing: { before: level === 1 ? 240 : 200, after: 120, line: 276, lineRule: 'auto' },
         }),
       )
       i += 1
@@ -249,8 +254,8 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
     // 水平分隔线：--- / *** / ___
     if (/^(?:-|\*|_){3,}$/.test(stripped)) {
       children.push(new Paragraph({
-        border: { bottom: { color: '999999', space: 1, style: BorderStyle.SINGLE, size: 6 } },
-        spacing: { before: 80, after: 80 },
+        border: { bottom: { color: '999999', space: 1, style: BorderStyle.SINGLE, size: 12 } },
+        spacing: { before: 120, after: 120 },
       }))
       i += 1
       continue
@@ -260,8 +265,10 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
     if (stripped.startsWith('> ')) {
       children.push(
         new Paragraph({
-          children: parseInlineRuns(stripped.slice(2)),
+          children: parseInlineRuns(stripped.slice(2), { color: '595959' }),
           indent: { left: 360 },
+          border: { left: { color: '5B9BD5', space: 8, style: BorderStyle.SINGLE, size: 18 } },
+          spacing: { after: 120, line: 276, lineRule: 'auto' },
         }),
       )
       i += 1
@@ -275,7 +282,8 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
         children.push(
           new Paragraph({
             children: parseInlineRuns(text),
-            bullet: { level: 0 },
+            numbering: { reference: 'bullet-list', level: 0 },
+            spacing: { after: 60, line: 276, lineRule: 'auto' },
           }),
         )
         i += 1
@@ -291,6 +299,7 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
           new Paragraph({
             children: parseInlineRuns(text),
             numbering: { reference: 'ordered-list', level: 0 },
+            spacing: { after: 60, line: 276, lineRule: 'auto' },
           }),
         )
         i += 1
@@ -310,22 +319,65 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
     }
 
     // 普通段落
-    children.push(new Paragraph({ children: parseInlineRuns(stripped) }))
+    children.push(new Paragraph({
+      children: parseInlineRuns(stripped),
+      spacing: { after: 120, line: 276, lineRule: 'auto' },
+    }))
     i += 1
   }
 
   const doc = new Document({
+    styles: {
+      default: {
+        document: {
+          run: {
+            // docx 的默认 run 仅支持 font 字符串；中文回退由系统/Word 主题处理
+            font: DOCX_BODY_FONT.ascii,
+            size: 21, // 10.5pt
+          },
+          paragraph: {
+            spacing: { after: 120, line: 276, lineRule: 'auto' },
+          },
+        },
+      },
+    },
     numbering: {
       config: [
         {
           reference: 'ordered-list',
           levels: [
-            { level: 0, format: 'decimal', text: '%1.', alignment: AlignmentType.START },
+            {
+              level: 0,
+              format: 'decimal',
+              text: '%1.',
+              alignment: AlignmentType.START,
+              style: { paragraph: { indent: { left: 420, hanging: 420 } } },
+            },
+          ],
+        },
+        {
+          reference: 'bullet-list',
+          levels: [
+            {
+              level: 0,
+              format: 'bullet',
+              text: '•',
+              alignment: AlignmentType.START,
+              style: { paragraph: { indent: { left: 420, hanging: 420 } } },
+            },
           ],
         },
       ],
     },
-    sections: [{ children }],
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 11906, height: 16838 }, // A4
+          margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
+        },
+      },
+      children,
+    }],
   })
 
   return Packer.toBlob(doc)
@@ -335,13 +387,13 @@ export async function markdownToDocxBlob(markdown: string): Promise<Blob> {
 function buildCodeBlock(codeLines: string[]): Paragraph {
   const runs: TextRun[] = []
   codeLines.forEach((cl, idx) => {
-    if (idx > 0) runs.push(new TextRun({ text: cl, font: 'Consolas', break: 1 }))
-    else runs.push(new TextRun({ text: cl, font: 'Consolas' }))
+    if (idx > 0) runs.push(new TextRun({ text: cl, font: DOCX_MONO_FONT.ascii, size: 18, break: 1 }))
+    else runs.push(new TextRun({ text: cl, font: DOCX_MONO_FONT.ascii, size: 18 }))
   })
   return new Paragraph({
-    children: runs.length ? runs : [new TextRun({ text: '', font: 'Consolas' })],
+    children: runs.length ? runs : [new TextRun({ text: '', font: DOCX_MONO_FONT.ascii, size: 18 })],
     shading: { fill: 'F4F4F4' },
-    spacing: { before: 80, after: 80 },
+    spacing: { before: 80, after: 80, line: 240, lineRule: 'auto' },
   })
 }
 
@@ -396,6 +448,13 @@ function buildDocxTable(tableLines: string[]): Table {
   const rows = tableLines.map(parseMarkdownRow).filter((_, idx) => idx !== 1) // 丢掉分隔行
   const header = rows[0] ?? []
   const bodyRows = rows.slice(1)
+  const thinBorder = { style: BorderStyle.SINGLE, size: 4, color: 'BFBFBF' }
+  const borders = {
+    top: thinBorder,
+    bottom: thinBorder,
+    left: thinBorder,
+    right: thinBorder,
+  }
 
   const tableRows: TableRow[] = []
   if (header.length) {
@@ -405,6 +464,7 @@ function buildDocxTable(tableLines: string[]): Table {
         children: header.map(
           (cell) =>
             new TableCell({
+              borders,
               children: [new Paragraph({ children: parseInlineRuns(cell) })],
               shading: { fill: 'F5F2EE' },
             }),
@@ -420,7 +480,10 @@ function buildDocxTable(tableLines: string[]): Table {
     tableRows.push(
       new TableRow({
         children: cells.map(
-          (cell) => new TableCell({ children: [new Paragraph({ children: parseInlineRuns(cell) })] }),
+          (cell) => new TableCell({
+            borders,
+            children: [new Paragraph({ children: parseInlineRuns(cell) })],
+          }),
         ),
       }),
     )
@@ -433,13 +496,21 @@ function buildDocxTable(tableLines: string[]): Table {
 }
 
 // 行内解析：用 markdown-it 的 token 流，正确处理链接 / 嵌套加粗斜体 / 代码 / 删除线
-function parseInlineRuns(text: string): (TextRun | ExternalHyperlink)[] {
+function parseInlineRuns(
+  text: string,
+  baseStyle: Record<string, any> = {},
+): (TextRun | ExternalHyperlink)[] {
   const tokens = inlineMd.parseInline(text, {})
   const children = tokens[0]?.children
-  if (!children || !children.length) return [new TextRun(text)]
+  const style = {
+    font: DOCX_BODY_FONT.ascii,
+    size: 21,
+    ...baseStyle,
+  }
+  if (!children || !children.length) return [new TextRun({ text, ...style })]
   const runs: (TextRun | ExternalHyperlink)[] = []
-  inlineTokensToRuns(children, {}, runs)
-  return runs.length ? runs : [new TextRun(text)]
+  inlineTokensToRuns(children, style, runs)
+  return runs.length ? runs : [new TextRun({ text, ...style })]
 }
 
 /** 递归把 markdown-it 行内 token 转成 docx TextRun / 超链接 */
@@ -453,7 +524,13 @@ function inlineTokensToRuns(tokens: any[], style: Record<string, any>, runs: (Te
         runs.push(new TextRun({ text: t.content, ...style }))
         break
       case 'code_inline':
-        runs.push(new TextRun({ text: t.content, font: 'Consolas', ...style }))
+        runs.push(new TextRun({
+          ...style,
+          text: t.content,
+          font: DOCX_MONO_FONT.ascii,
+          size: 18,
+          shading: { fill: 'F4F4F4' },
+        }))
         break
       case 'softbreak':
       case 'hardbreak':
@@ -481,8 +558,8 @@ function inlineTokensToRuns(tokens: any[], style: Record<string, any>, runs: (Te
         const href = (t.attrGet && t.attrGet('href')) || ''
         const inner = sliceUntilClose(tokens, i, 'link_open', 'link_close')
         const subRuns: (TextRun | ExternalHyperlink)[] = []
-        inlineTokensToRuns(inner, { ...style, color: '1155CC' }, subRuns)
-        runs.push(new ExternalHyperlink({ link: href, children: subRuns }))
+        inlineTokensToRuns(inner, { ...style, color: '0563C1', underline: {} }, subRuns)
+        runs.push(new ExternalHyperlink({ link: href, children: subRuns as TextRun[] }))
         i += inner.length + 2
         continue
       }

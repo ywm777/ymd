@@ -23,15 +23,50 @@ function pickRenderer(markdown: string) {
   return markdown.length >= LARGE_MARKDOWN_CHARS ? largeRenderer : renderer
 }
 
+/**
+ * 允许：http(s)/mailto/…、data:/blob:/file:、以及相对路径（含中文目录名）。
+ * 默认正则要求「以拉丁字母开头的相对路径」，会误删 `图片测试_images/a.png`。
+ */
+const ALLOWED_URI_REGEXP =
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|data|blob|file):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$)|[^:]*\/|\.{0,2}\/)/i
+
 const PURIFY_PREVIEW = {
-  ADD_ATTR: ['style', 'target', 'data-block-index', 'data-source-line', 'data-source-offset'],
+  ADD_ATTR: [
+    'style',
+    'target',
+    'data-block-index',
+    'data-source-line',
+    'data-source-offset',
+    'class',
+    'loading',
+    'decoding',
+    'alt',
+    'src',
+  ],
+  ADD_DATA_URI_TAGS: ['img'] as string[],
+  ALLOWED_URI_REGEXP,
 } as const
+
+function attachImageFallbackAttrs(html: string): string {
+  // 给 img 补 data-mf-rel，避免某些消毒/编码后 src 难还原
+  return html.replace(/<img\b([^>]*?)\bsrc=(["'])(.*?)\2([^>]*)>/gi, (_m, pre, q, src, post) => {
+    if (/\bdata-mf-rel=/.test(pre + post)) {
+      return `<img${pre}src=${q}${src}${q}${post}>`
+    }
+    return `<img${pre}src=${q}${src}${q} data-mf-rel=${q}${src}${q}${post}>`
+  })
+}
 
 /** 把 Markdown 渲染成预览用的 HTML（经过消毒，防 XSS） */
 export function renderMarkdown(markdown: string): string {
-  return DOMPurify.sanitize(pickRenderer(markdown).render(markdown), {
-    ADD_ATTR: [...PURIFY_PREVIEW.ADD_ATTR],
+  const raw = pickRenderer(markdown).render(markdown)
+  const cleaned = DOMPurify.sanitize(raw, {
+    ADD_TAGS: ['img'],
+    ADD_ATTR: [...PURIFY_PREVIEW.ADD_ATTR, 'data-mf-rel'],
+    ADD_DATA_URI_TAGS: [...PURIFY_PREVIEW.ADD_DATA_URI_TAGS],
+    ALLOWED_URI_REGEXP: PURIFY_PREVIEW.ALLOWED_URI_REGEXP,
   })
+  return attachImageFallbackAttrs(cleaned)
 }
 
 function collectTopLevelLines(
@@ -73,10 +108,13 @@ export function renderMarkdownWithTopLevelLines(markdown: string): {
   const md = pickRenderer(markdown)
   const tokens = md.parse(markdown, {})
   const lines = collectTopLevelLines(tokens)
-  const html = DOMPurify.sanitize(md.renderer.render(tokens, md.options, {}), {
-    ADD_ATTR: [...PURIFY_PREVIEW.ADD_ATTR],
+  const cleaned = DOMPurify.sanitize(md.renderer.render(tokens, md.options, {}), {
+    ADD_TAGS: ['img'],
+    ADD_ATTR: [...PURIFY_PREVIEW.ADD_ATTR, 'data-mf-rel'],
+    ADD_DATA_URI_TAGS: [...PURIFY_PREVIEW.ADD_DATA_URI_TAGS],
+    ALLOWED_URI_REGEXP: PURIFY_PREVIEW.ALLOWED_URI_REGEXP,
   })
-  return { html, lines }
+  return { html: attachImageFallbackAttrs(cleaned), lines }
 }
 
 /**
@@ -110,10 +148,28 @@ export function renderMarkdownNodes(markdown: string): ChildNode[] {
   return [...template.content.childNodes]
 }
 
-/** 消毒任意 HTML 片段（Word/Excel 原文预览） */
+/** 消毒任意 HTML 片段（Word/Excel 原文预览）
+ *  Word 导入图：data:image 缩略图，或相对路径（已落盘）。
+ *  必须显式允许 data:/blob:，并保留 img 的 src/class/loading。
+ */
 export function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
-    ADD_ATTR: ['style', 'target', 'colspan', 'rowspan', 'align'],
+    ADD_TAGS: ['img'],
+    ADD_ATTR: [
+      'style',
+      'target',
+      'colspan',
+      'rowspan',
+      'align',
+      'class',
+      'loading',
+      'decoding',
+      'alt',
+      'src',
+      'data-mf-rel',
+    ],
+    ADD_DATA_URI_TAGS: ['img'],
+    ALLOWED_URI_REGEXP,
   })
 }
 

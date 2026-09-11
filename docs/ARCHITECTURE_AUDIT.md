@@ -179,7 +179,7 @@
 
 | 模块 | 路径 | 判定 | 问题摘要 | 动作 | 优先级 |
 |------|------|------|----------|------|--------|
-| 布局 | `layout/controller.ts` | **保持** | 分屏/阅读/文件树 | 与“外部打开文件布局”钩子文档化 | P2 |
+| 布局 | `layout/controller.ts` | **保持（固定单区）** | 仅 `mainSurface` editor/preview；无分屏 | 勿再引入双栏对照 | P2 |
 | 外观 | `appearance-ui/*` + `lib/appearance.ts` | **保持** | — | — | P2 |
 | 窗几何 | `window-chrome/geometry.ts` + Rust | **保持** | 双写有意为之 | 保持“显示前应用”；补注释防再改回闪白 | P1 |
 | 菜单快捷键 | `menus-shortcuts/controller.ts` | **收敛** | 绑定表可数据化 | 快捷键表单一来源，避免 HTML/JS 双分 | P2 |
@@ -350,8 +350,8 @@ running + 新输入 → invalidate (seq++)
 |------|------|------|
 | Rust 单元 | 有（convert/docx/analyze） | 保持；fixture 驱动扩大 |
 | JS smoke | `smoke-convert` 66 | 保留；改名为引擎 smoke |
-| 契约 | **无** | **P0 补 analyze；P1 补 office 关键断言** |
-| 领域 | **无** | DocumentModel/session 迁移表单测 |
+| 契约 | `fixtures/analyze` + `test:contract` / `cargo test --test contract_analyze` | **P0 已落地 outline/search；P1 补 office 关键断言** |
+| 领域 | `DocumentModel.mode` / `isDirty` + session 迁移表注释 | 补打开/转MD/关闭路径单测 |
 | UI/E2E | **无** | P2：打开 md、导入失败提示、大纲跳转（少量） |
 | 构建 | desktop stub 已验证 | CI：`build:desktop` 产物无 `office-js` / mammoth |
 

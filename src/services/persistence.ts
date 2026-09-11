@@ -16,6 +16,8 @@ export type PersistenceDeps = {
   getEditorValue: () => string
   /** Office 原文态时禁止磁盘 autosave */
   isSourceMode: () => boolean
+  /** 关闭时仍保存会话草稿，但不自动写回已绑定的 Markdown 文件。 */
+  isFileAutoSaveEnabled?: () => boolean
   setStatus: (msg: string) => void
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
 }
@@ -24,8 +26,13 @@ export type PersistenceService = {
   schedulePersist: () => void
   flushPersist: () => Promise<void>
   scheduleDiskSave: () => void
-  flushDiskSave: (options?: { force?: boolean }) => Promise<void>
+  flushDiskSave: (options?: { force?: boolean; throwOnError?: boolean }) => Promise<void>
   markDiskSaveBaseline: (path: string | null, content?: string) => void
+  /**
+   * 相对磁盘 baseline 是否未保存。
+   * 无绑定路径时：非空正文视为有未落盘草稿。
+   */
+  isDirty: () => boolean
   /** 切换文件 / 关闭文档时取消挂起写盘 */
   cancelDiskSave: () => void
   warnPersistFailure: (reason: string) => void
@@ -34,10 +41,8 @@ export type PersistenceService = {
 export function createPersistenceService(deps: PersistenceDeps): PersistenceService {
   let persistTimer: ReturnType<typeof setTimeout> | null = null
   let persistInFlight: Promise<void> | null = null
-  let persistQueued = false
   let diskSaveTimer: ReturnType<typeof setTimeout> | null = null
   let diskSaveInFlight: Promise<void> | null = null
-  let diskSaveQueued = false
   let lastDiskSavedText: string | null = null
   let lastDiskSavedPath: string | null = null
   let lastPersistWarningAt = 0
@@ -50,17 +55,25 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     deps.setStatus(`会话自动保存失败：${reason}`)
   }
 
-  async function flushPersist() {
+  async function flushPersist(): Promise<void> {
+    if (persistTimer) {
+      clearTimeout(persistTimer)
+      persistTimer = null
+    }
     if (persistInFlight) {
-      persistQueued = true
-      return
+      await persistInFlight
+      return flushPersist()
     }
     persistInFlight = (async () => {
       const value = deps.getEditorValue()
+      const sourceMode = deps.isSourceMode()
       const meta = buildSessionMeta({
         currentFile: deps.getCurrentFile(),
         draftFileName: deps.getDraftFileName(),
         value,
+        // Office/PDF 原文态中的 Markdown 只是显示用中间结果。若把它写入
+        // 会话草稿，重启后会丢失只读来源身份并被误判成“未保存的新文件”。
+        sourceMode,
       })
       try {
         writeSessionMeta(meta)
@@ -79,10 +92,6 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
       await persistInFlight
     } finally {
       persistInFlight = null
-      if (persistQueued) {
-        persistQueued = false
-        void flushPersist()
-      }
     }
   }
 
@@ -100,6 +109,18 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     lastDiskSavedText = path == null ? null : (content ?? deps.getEditorValue())
   }
 
+  function isDirty() {
+    if (deps.isSourceMode()) return false
+    const path = deps.getCurrentFile()
+    const value = deps.getEditorValue()
+    if (path) {
+      if (lastDiskSavedPath !== path) return true
+      if (lastDiskSavedText == null) return true
+      return value !== lastDiskSavedText
+    }
+    return value.trim().length > 0
+  }
+
   function cancelDiskSave() {
     if (diskSaveTimer) {
       clearTimeout(diskSaveTimer)
@@ -109,6 +130,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
 
   function scheduleDiskSave() {
     if (!deps.getCurrentFile() || !isTauri()) return
+    if (deps.isFileAutoSaveEnabled && !deps.isFileAutoSaveEnabled()) return
     // Office 原文态不写盘（currentFile 本就应为 null；双保险）
     if (deps.isSourceMode()) return
     if (diskSaveTimer) clearTimeout(diskSaveTimer)
@@ -117,9 +139,16 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     }, 600)
   }
 
-  async function flushDiskSave(options: { force?: boolean } = {}) {
+  async function flushDiskSave(
+    options: { force?: boolean; throwOnError?: boolean } = {},
+  ): Promise<void> {
+    if (diskSaveTimer) {
+      clearTimeout(diskSaveTimer)
+      diskSaveTimer = null
+    }
     const path = deps.getCurrentFile()
     if (!path || !isTauri()) return
+    if (!options.force && deps.isFileAutoSaveEnabled && !deps.isFileAutoSaveEnabled()) return
     if (deps.isSourceMode()) return
 
     const value = deps.getEditorValue()
@@ -132,8 +161,12 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     }
 
     if (diskSaveInFlight) {
-      diskSaveQueued = true
-      return
+      try {
+        await diskSaveInFlight
+      } catch {
+        // 下方会以当前最新正文重新尝试，并按本次 options 决定是否抛错。
+      }
+      return flushDiskSave(options)
     }
 
     diskSaveInFlight = (async () => {
@@ -146,7 +179,10 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
           deps.setStatus(`已自动保存 ${fileNameFromPath(path)}`)
         }
       } catch (error) {
-        deps.setStatus(`自动保存失败：${errMsg(error)}`)
+        const message = `自动保存失败：${errMsg(error)}`
+        deps.setStatus(message)
+        deps.showToast(message, 'error')
+        if (options.throwOnError) throw error
       }
     })()
 
@@ -154,10 +190,6 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
       await diskSaveInFlight
     } finally {
       diskSaveInFlight = null
-      if (diskSaveQueued) {
-        diskSaveQueued = false
-        void flushDiskSave()
-      }
     }
   }
 
@@ -167,6 +199,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     scheduleDiskSave,
     flushDiskSave,
     markDiskSaveBaseline,
+    isDirty,
     cancelDiskSave,
     warnPersistFailure,
   }

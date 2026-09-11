@@ -1,2 +1,3 @@
 /* 样式已拆分到 src/styles/；此文件保留为兼容入口 */
+@import '@phosphor-icons/web/regular';
 @import './styles/index.css';

@@ -4,6 +4,7 @@
   --panel-opacity: 0.94;
   --background-opacity: 1;
   --background-fit: cover;
+  --background-size: cover;
   --panel-highlight-opacity: 0.263;
   --panel-sheen-opacity: 0.338;
   --panel-reflection-opacity: 0.179;
@@ -73,7 +74,19 @@ body { position: relative; isolation: isolate; overflow: hidden; }
   min-height: 0;
   overflow: hidden;
   opacity: var(--background-opacity);
+  background-position: 50% 50%;
+  background-repeat: no-repeat;
+  background-size: var(--background-size);
   pointer-events: none;
+}
+html[data-background-preset='mountains'] .custom-background {
+  background-color: #e5eeeb;
+  background-image: url('/backgrounds/mist-mountains.svg');
+  background-position: 50% 100%;
+}
+html[data-background-preset='sunrise'] .custom-background {
+  background-color: #e5cfd2;
+  background-image: url('/backgrounds/blush-dawn.svg');
 }
 /* 面板毛玻璃：固定全屏层，不参与正文滚动合成 */
 .app-glass {
@@ -94,6 +107,13 @@ html[data-large-doc='1'] .app-glass {
   backdrop-filter: none;
   background: rgba(248, 250, 252, 0.96);
 }
+/*
+ * 图片背景在大文档模式下只关闭模糊，不改变遮罩强度。
+ * 否则同一壁纸会因为文件大小不同，在几乎不可见与过度显眼之间跳变。
+ */
+html[data-large-doc='1'][data-background-material='custom'] .app-glass {
+  background: var(--wallpaper-wash, rgba(246, 248, 246, 0.18));
+}
 .custom-background img,
 .custom-background video {
   position: absolute;
@@ -111,6 +131,8 @@ html[data-large-doc='1'] .app-glass {
 }
 .custom-background.has-image img,
 .custom-background.has-video video { display: block; }
+html:not([data-background-preset='custom']) .custom-background.has-image img,
+html:not([data-background-preset='custom']) .custom-background.has-video video { display: none; }
 
 #app {
   position: relative;

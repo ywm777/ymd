@@ -12,7 +12,7 @@ const MD_EXTS: &[&str] = &[".md", ".markdown", ".mdown"];
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-/// 从命令行参数里挑出要打开的文档路径（.md / Office）
+/// 从命令行参数里挑出要打开的文档路径（Markdown / anydoc 支持格式）
 pub fn file_path_from_args(args: impl IntoIterator<Item = String>) -> Option<String> {
     args.into_iter().find(|a| {
         let lower = a.to_lowercase();
@@ -20,7 +20,24 @@ pub fn file_path_from_args(args: impl IntoIterator<Item = String>) -> Option<Str
             || lower.ends_with(".docx")
             || lower.ends_with(".xlsx")
             || lower.ends_with(".doc")
+            || lower.ends_with(".docm")
             || lower.ends_with(".xls")
+            || lower.ends_with(".xlsm")
+            || lower.ends_with(".xlsb")
+            || lower.ends_with(".ppt")
+            || lower.ends_with(".pps")
+            || lower.ends_with(".pot")
+            || lower.ends_with(".pptx")
+            || lower.ends_with(".pptm")
+            || lower.ends_with(".ppsx")
+            || lower.ends_with(".ppsm")
+            || lower.ends_with(".odt")
+            || lower.ends_with(".ods")
+            || lower.ends_with(".odp")
+            || lower.ends_with(".rtf")
+            || lower.ends_with(".epub")
+            || lower.ends_with(".csv")
+            || lower.ends_with(".pdf")
     })
 }
 
@@ -74,7 +91,7 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         cmd.creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("打开资源管理器失败：{e}"))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -102,6 +119,35 @@ pub fn register_md_handler() -> Result<String, String> {
 #[tauri::command]
 pub fn register_md_handler() -> Result<String, String> {
     Err("文件关联注册目前仅在 Windows 上支持".into())
+}
+
+/// 当前可执行文件是否已经注册为 Markdown 打开方式。
+#[cfg(windows)]
+#[tauri::command]
+pub fn md_handler_status() -> bool {
+    use std::os::windows::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let key = format!("HKCU\\Software\\Classes\\{}\\shell\\open\\command", PROG_ID);
+    let Ok(output) = Command::new("reg")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["query", &key, "/ve"])
+        .output()
+    else {
+        return false;
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let registered = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    registered.contains(&exe.to_string_lossy().to_lowercase())
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+pub fn md_handler_status() -> bool {
+    false
 }
 
 #[cfg(windows)]
@@ -217,15 +263,7 @@ fn register_md_handler_windows() -> Result<String, String> {
     reg_add(&["add", markdown_extension, "/ve", "/d", PROG_ID, "/f"])?;
     let shell_new = "HKCU\\Software\\Classes\\.md\\ShellNew";
     reg_add(&[
-        "add",
-        shell_new,
-        "/v",
-        "NullFile",
-        "/t",
-        "REG_SZ",
-        "/d",
-        "",
-        "/f",
+        "add", shell_new, "/v", "NullFile", "/t", "REG_SZ", "/d", "", "/f",
     ])?;
     reg_add(&[
         "add",
@@ -267,11 +305,7 @@ fn reg_add(args: &[&str]) -> Result<(), String> {
     if !status.status.success() {
         let stderr = String::from_utf8_lossy(&status.stderr);
         let stdout = String::from_utf8_lossy(&status.stdout);
-        return Err(format!(
-            "写注册表失败：{} {}",
-            stdout.trim(),
-            stderr.trim()
-        ));
+        return Err(format!("写注册表失败：{} {}", stdout.trim(), stderr.trim()));
     }
     Ok(())
 }

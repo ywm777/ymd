@@ -67,6 +67,7 @@ export function setupActionBindings(deps: ActionBindingsDeps) {
         : type === 'open-folder' ? deps.openWorkspaceFolder
         : type === 'save-md' ? deps.saveMarkdown
         : type === 'save-as' ? deps.saveMarkdownAs
+        : type === 'import-document' ? deps.browseInputFile
         : type === 'docx-to-md' ? () => deps.convertOfficeToMarkdown('docx')
         : type === 'xlsx-to-md' ? () => deps.convertOfficeToMarkdown('xlsx')
         : type === 'md-to-docx' ? deps.exportDocx

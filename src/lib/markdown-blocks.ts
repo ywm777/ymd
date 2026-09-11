@@ -274,19 +274,22 @@ export function buildDocumentBlockMap(source: string): DocumentBlockMap {
  */
 export function buildDocumentBlockMapFromLines(
   source: string,
-  lines: Array<{ startLine: number; endLine: number }>,
+  lines: Array<{ startLine: number; endLine: number }> | null | undefined,
 ): DocumentBlockMap {
-  if (!source) return { blocks: [], sourceLength: 0, origin: 'token' }
-  if (!lines.length) {
-    return { blocks: splitMarkdownBlocks(source), sourceLength: source.length, origin: 'split' }
+  const src = typeof source === 'string' ? source : String(source ?? '')
+  if (!src) return { blocks: [], sourceLength: 0, origin: 'token' }
+  const lineList = Array.isArray(lines) ? lines : []
+  if (!lineList.length) {
+    return { blocks: splitMarkdownBlocks(src), sourceLength: src.length, origin: 'split' }
   }
-  const lineStarts = buildLineStartOffsets(source)
+  const lineStarts = buildLineStartOffsets(src)
   const blocks: MarkdownBlock[] = []
-  for (const line of lines) {
+  for (const line of lineList) {
+    if (!line) continue
     // startLine 1-based inclusive；endLine 与 extractTopLevelSourceLines 一致（token.map[1]）
-    const map0 = Math.max(0, line.startLine - 1)
-    const map1 = Math.max(map0 + 1, line.endLine)
-    const range = lineRangeToOffsets(source, lineStarts, map0, map1)
+    const map0 = Math.max(0, Number(line.startLine || 1) - 1)
+    const map1 = Math.max(map0 + 1, Number(line.endLine || map0 + 1))
+    const range = lineRangeToOffsets(src, lineStarts, map0, map1)
     if (range.endOffset <= range.startOffset && !range.text.trim()) continue
     blocks.push({
       text: range.text,
@@ -298,9 +301,9 @@ export function buildDocumentBlockMapFromLines(
     })
   }
   if (!blocks.length) {
-    return { blocks: splitMarkdownBlocks(source), sourceLength: source.length, origin: 'split' }
+    return { blocks: splitMarkdownBlocks(src), sourceLength: src.length, origin: 'split' }
   }
-  return { blocks, sourceLength: source.length, origin: 'token' }
+  return { blocks, sourceLength: src.length, origin: 'token' }
 }
 
 /**
@@ -395,9 +398,18 @@ export function blockProgressToScrollTop(
 /** 估算块高度（px），渲染后会被实测值覆盖 */
 export function estimateBlockHeight(block: MarkdownBlock, lineHeight = 28): number {
   const text = block.text
+  // 图片块：先按预览区常见高度占位，避免异步出图后总高度暴涨、滚动条飞走
+  const looksImage =
+    /!\[[^\]]*\]\([^)]+\)/.test(text)
+    || /<(?:img)\b/i.test(text)
+    || /(?:word|excel)-image(?:-\d+)?/i.test(text)
   const looksCode = /^(`{3,}|~{3,})/m.test(text)
   const looksTable = /\|/.test(text) && /\n\s*\|?\s*:?-{3,}/.test(text)
   const base = Math.max(1, block.lines) * lineHeight
+  if (looksImage) {
+    // 与 CSS max-height:70vh / 常见截图高度对齐的保守占位
+    return Math.max(base + 24, 280)
+  }
   if (looksCode) return Math.min(720, Math.max(base + 24, 80))
   if (looksTable) return Math.max(base + 16, 64)
   return Math.max(base, lineHeight + 8)

@@ -88,11 +88,12 @@
 
     <div id="app">
       <header id="window-titlebar" class="window-titlebar" aria-label="应用窗口标题栏">
-        <div class="window-drag-region" data-tauri-drag-region>
+        <!-- 拖窗/双击最大化由 window-chrome/controls.ts 处理；勿挂 data-tauri-drag-region，否则原生拖动会吞掉双击 -->
+        <div class="window-drag-region">
           <span id="window-document-title" class="window-document-title is-empty" data-no-window-drag></span>
           <input id="window-document-title-input" class="window-document-title-input" type="text" maxlength="120" aria-label="编辑文档名称" data-no-window-drag hidden />
         </div>
-        <div class="topbar" data-tauri-drag-region>
+        <div class="topbar">
         <nav class="actions" aria-label="文件与转换操作">
           <button id="file-tree-toggle-btn" class="file-tree-toggle-btn" type="button" aria-controls="file-tree-panel" aria-expanded="true" title="收起文件树">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM9 4v16M12 9h5M12 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -128,8 +129,11 @@
               <svg class="menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
             <div id="conversion-menu" class="conversion-menu" role="menu" aria-label="文档转换" hidden>
-              <button data-file="docx-to-md" data-convert role="menuitem" title="把 Word 文档转成 Markdown">Word 转 MD</button>
-              <button data-file="xlsx-to-md" data-convert role="menuitem" title="把 Excel 表格转成 Markdown">Excel 转 MD</button>
+              <button class="document-import-item" data-file="import-document" data-convert role="menuitem" title="在本地解析 Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 或 CSV">
+                <span>多格式导入</span>
+              </button>
+              <button data-file="docx-to-md" data-convert role="menuitem" title="使用 MarkFlow 兼容解析器">Word 专用导入（兼容）</button>
+              <button data-file="xlsx-to-md" data-convert role="menuitem" title="使用 MarkFlow 兼容解析器">Excel 专用导入（兼容）</button>
               <button data-file="md-to-docx" data-convert role="menuitem" title="选择 md 文件并导出为 Word">MD 转 Word</button>
               <button data-file="export-html" data-convert role="menuitem" title="选择 md 文件并导出为 HTML">导出 HTML</button>
             </div>
@@ -137,33 +141,12 @@
         </nav>
 
       <section class="toolbar" role="toolbar" aria-label="输入区域显示">
-        <span class="toolbar-spacer" aria-hidden="true" data-tauri-drag-region></span>
-        <button id="editor-toggle-btn" aria-controls="editor-panel" aria-expanded="true" title="阅读模式（仅预览）">
-          <svg class="editor-hide-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 3v18M16 9l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <svg class="editor-show-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 3v18M13 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span id="editor-toggle-label">阅读模式</span>
-        </button>
+        <span class="toolbar-spacer" aria-hidden="true"></span>
           </section>
         <div class="settings-wrap">
-          <button id="settings-btn" class="settings-btn icon-only" title="设置" aria-label="设置" aria-haspopup="menu" aria-expanded="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <button id="settings-btn" class="settings-btn icon-only" title="设置" aria-label="打开设置" aria-controls="settings-workspace" aria-expanded="false">
+            <i class="ph ph-gear" aria-hidden="true"></i>
           </button>
-          <div id="settings-menu" class="settings-menu" role="menu" aria-label="系统设置" hidden>
-            <button id="appearance-settings-btn" role="menuitem">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.6 1.6 0 0 0 0-3.2h-1a1.4 1.4 0 0 1 0-2.8H14a7 7 0 0 0 0-14h-2zm-4 7.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" fill="currentColor"/></svg>
-              <span>外观设置</span>
-            </button>
-            <div class="menu-separator" role="separator"></div>
-            <button role="menuitem" data-setting="open-with" title="注册到本机「打开方式」与新建菜单">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7M17 14l4 3-4 3v-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>启用 Markdown 打开方式</span>
-            </button>
-            <button role="menuitem" data-setting="default-app" title="在系统设置中设为默认 Markdown 程序">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 8-14 8V4z" fill="currentColor"/></svg>
-              <span>设为默认 Markdown 程序</span>
-            </button>
-            <p class="menu-hint">注册到本机用户账户，无需管理员权限；设为默认需在系统页面确认。</p>
-          </div>
         </div>
         </div>
         <div class="window-controls" aria-label="窗口控制">
@@ -197,41 +180,79 @@
           <div id="file-tree" class="file-tree" role="tree" aria-label="项目列表"></div>
         </aside>
         <div class="file-tree-splitter" id="file-tree-splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整文件树宽度" tabindex="0"></div>
-        <article class="panel editor-panel" id="editor-panel" aria-label="输入区域">
-          <div class="panel-header" role="toolbar" aria-label="输入区快捷操作">
-            <div class="pane-header-leading">
+        <!-- 主内容列：顶栏固定切换钮 + 编辑/预览体 -->
+        <div class="content-stage" id="content-stage">
+          <!-- 唯一工具栏：左格式 · 右视图切换+功能；视图钮固定在功能组左侧，不跳位 -->
+          <div class="content-stage-header panel-header" id="content-stage-header">
+            <span id="source-type-badge" class="source-type-badge" hidden>Word</span>
+            <div class="content-stage-format" id="content-stage-format">
               <button type="button" class="pane-action-btn pane-clear-btn" data-quick-action="clear-editor" title="清空输入内容（可按 Ctrl+Z 撤销）">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>清空</span>
               </button>
-              <span id="source-type-badge" class="source-type-badge" hidden>Word</span>
+              <div class="editor-format-toolbar" role="toolbar" aria-label="输入文本格式">
+                <div class="editor-format-group" role="group" aria-label="标题格式">
+                  <button type="button" data-action="h1" aria-label="一级标题" title="一级标题">H1</button>
+                  <button type="button" data-action="h2" aria-label="二级标题" title="二级标题">H2</button>
+                </div>
+                <div class="editor-format-group" role="group" aria-label="文字样式">
+                  <button type="button" data-action="bold" aria-label="加粗" title="加粗"><strong>B</strong></button>
+                  <button type="button" data-action="italic" aria-label="斜体 (Ctrl+I)" title="斜体 (Ctrl+I)"><em>I</em></button>
+                </div>
+                <div class="editor-format-group editor-format-insert-group" role="group" aria-label="内容格式">
+                  <button type="button" data-action="list" aria-label="无序列表" title="无序列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+                  <button type="button" data-action="quote" aria-label="引用" title="引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3M20 7h-3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  <button type="button" data-action="table" aria-label="插入表格" title="插入表格"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  <button type="button" data-action="code" aria-label="代码块" title="代码块"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  <button type="button" data-action="link" aria-label="插入链接" title="插入链接"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                </div>
+              </div>
             </div>
-            <div class="editor-format-toolbar" role="toolbar" aria-label="输入文本格式">
-              <div class="editor-format-group" role="group" aria-label="标题格式">
-                <button type="button" data-action="h1" aria-label="一级标题" title="一级标题">H1</button>
-                <button type="button" data-action="h2" aria-label="二级标题" title="二级标题">H2</button>
+            <span class="content-stage-header-spacer" aria-hidden="true"></span>
+            <button
+              type="button"
+              id="surface-toggle"
+              class="output-view-toggle"
+              data-view="preview"
+              aria-pressed="false"
+              aria-label="单区视图：当前为预览，点击切换至源码"
+              title="切换至源码"
+            >
+              <span class="output-view-state output-view-state-preview" aria-hidden="true">
+                <span class="output-view-label">预览</span>
+                <span class="output-view-icon">
+                  <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </span>
+              </span>
+              <span class="output-view-state output-view-state-source" aria-hidden="true">
+                <span class="output-view-icon">
+                  <svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span class="output-view-label">源码</span>
+              </span>
+            </button>
+            <div class="pane-action-group" role="group" aria-label="文档操作">
+              <div class="pane-menu-wrap">
+                <button type="button" id="quick-export-btn" class="pane-action-btn" data-convert aria-controls="quick-export-menu" aria-haspopup="menu" aria-expanded="false" title="选择导出格式">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M8 14l4-4 4 4M5 7V4h14v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span>导出</span>
+                  <svg class="pane-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div id="quick-export-menu" class="pane-action-menu quick-export-menu" role="menu" aria-label="导出格式" hidden>
+                  <button type="button" data-quick-action="export-current-md" data-convert role="menuitem" title="导出当前内容为 Markdown">
+                    <span class="action-format-badge">MD</span>
+                    <span class="action-format-label">Markdown 文档</span>
+                  </button>
+                  <button type="button" data-quick-action="export-current-html" data-convert role="menuitem" title="导出当前内容为 HTML 网页">
+                    <span class="action-format-badge">HTML</span>
+                    <span class="action-format-label">网页文档</span>
+                  </button>
+                  <button type="button" data-quick-action="export-current-docx" data-convert role="menuitem" title="导出当前内容为 Word">
+                    <span class="action-format-badge">DOCX</span>
+                    <span class="action-format-label">Word 文档</span>
+                  </button>
+                </div>
               </div>
-              <div class="editor-format-group" role="group" aria-label="文字样式">
-                <button type="button" data-action="bold" aria-label="加粗" title="加粗"><strong>B</strong></button>
-                <button type="button" data-action="italic" aria-label="斜体 (Ctrl+I)" title="斜体 (Ctrl+I)"><em>I</em></button>
-              </div>
-              <div class="editor-format-group editor-format-insert-group" role="group" aria-label="内容格式">
-                <button type="button" data-action="list" aria-label="无序列表" title="无序列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-                <button type="button" data-action="quote" aria-label="引用" title="引用"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3M20 7h-3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2v3a3 3 0 0 1-3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                <button type="button" data-action="table" aria-label="插入表格" title="插入表格"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                <button type="button" data-action="code" aria-label="代码块" title="代码块"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-                <button type="button" data-action="link" aria-label="插入链接" title="插入链接"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-              </div>
-            </div>
-            <div class="pane-action-group" role="group" aria-label="输入操作">
-              <button type="button" class="pane-action-btn pane-primary-btn" id="convert-to-md-btn" hidden title="将当前文档转为可编辑 Markdown">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4zm11.5-13.5 4 4M14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span>转 MD</span>
-              </button>
-              <button type="button" class="pane-action-btn" id="outline-toggle-btn" aria-controls="outline-panel" aria-expanded="false" title="显示大纲 (Ctrl+Shift+O)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                <span>大纲</span>
-              </button>
               <button type="button" class="pane-action-btn" id="find-open-btn" aria-controls="find-replace-bar" aria-expanded="false" title="查找 (Ctrl+F)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm10 2-5.2-5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 <span>查找</span>
@@ -240,8 +261,14 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 4h6v3H9zM8 6H6v14h12V6h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>粘贴</span>
               </button>
+              <button type="button" class="pane-action-btn" data-quick-action="copy-preview" title="复制当前输出的纯文本内容">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h10v11H8zM5 5h10v3M5 5v11h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                <span>复制</span>
+              </button>
             </div>
           </div>
+          <div class="content-stage-body" id="content-stage-body">
+        <article class="panel editor-panel" id="editor-panel" aria-label="输入区域">
           <div class="editor-stack">
             <div id="find-replace-bar" class="find-replace-bar" hidden>
               <div class="find-replace-row">
@@ -277,231 +304,382 @@
               </div>
             </div>
             <div class="editor-body">
-              <aside id="outline-panel" class="outline-panel" hidden aria-label="文档大纲">
-                <div class="outline-header">
-                  <strong>大纲</strong>
-                  <span id="outline-empty" class="outline-empty">暂无标题</span>
-                </div>
-                <div id="outline-list" class="outline-list" role="list"></div>
-              </aside>
               <div class="editor-main">
                 <div id="source-view" class="source-view" hidden aria-label="原始文档预览">
                   <div id="source-view-content" class="source-view-content"></div>
                 </div>
                 <div class="editor-surface">
                   <div id="find-highlight-layer" class="find-highlight-layer" aria-hidden="true"></div>
-                  <div id="editor" class="cm-host" spellcheck="false" aria-label="Markdown 内容输入区，支持拖入 Markdown、Word 和 Excel 文件"></div>
+                <div id="editor" class="cm-host" spellcheck="false" aria-label="Markdown 内容输入区，支持拖入 Markdown、Office、PDF、RTF、EPUB 和 CSV 文件"></div>
                 </div>
                 <div id="input-empty-state" class="input-empty-state" aria-hidden="true">
                   <span class="input-empty-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </span>
                   <strong>拖放文件到此处</strong>
-                  <span class="input-empty-formats">支持 Markdown、Word（.docx）和 Excel（.xlsx）</span>
+                  <span class="input-empty-formats">支持 Markdown、Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 和 CSV</span>
+                  <span class="input-empty-engine">文档仅在本机处理，不会上传</span>
                   <span class="input-empty-browse-line">或 <button type="button" id="input-empty-browse-btn" class="input-empty-browse-btn">选择文件</button></span>
-                </div>
-                <div id="input-drop-overlay" class="input-drop-overlay" role="status" aria-live="polite" aria-hidden="true">
-                  <span class="input-drop-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  </span>
-                  <strong id="input-drop-title">松开以导入文件</strong>
-                  <span id="input-drop-hint">支持 Markdown、Word（.docx）和 Excel（.xlsx）</span>
                 </div>
               </div>
             </div>
           </div>
         </article>
 
-        <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="拖动调整输入与输出宽度，双击恢复左右等宽" title="拖动调整宽度；双击恢复 5:5" tabindex="0"></div>
-
         <article class="panel preview-panel" id="preview-panel" aria-label="输出">
-          <div class="panel-header" role="toolbar" aria-label="预览区快捷操作">
-            <button
-              type="button"
-              id="output-view-toggle"
-              class="output-view-toggle"
-              data-view="preview"
-              aria-pressed="false"
-              aria-label="输出视图切换器：当前为预览，点击切换至原文"
-              title="切换至原文"
-            >
-              <span class="output-view-state output-view-state-preview" aria-hidden="true">
-                <span class="output-view-label">预览</span>
-                <span class="output-view-icon">
-                  <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                </span>
-              </span>
-              <span class="output-view-state output-view-state-source" aria-hidden="true">
-                <span class="output-view-icon">
-                  <svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </span>
-                <span class="output-view-label">原文</span>
-              </span>
-            </button>
-            <div class="pane-action-group" role="group" aria-label="输出与导出操作">
-              <button type="button" class="pane-action-btn" data-quick-action="copy-preview" title="复制当前输出的纯文本内容">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h10v11H8zM5 5h10v3M5 5v11h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-                <span>复制</span>
-              </button>
-              <div class="pane-menu-wrap">
-                <button type="button" id="quick-export-btn" class="pane-action-btn" data-convert aria-controls="quick-export-menu" aria-haspopup="menu" aria-expanded="false" title="选择导出格式">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M8 14l4-4 4 4M5 7V4h14v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  <span>导出</span>
-                  <svg class="pane-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-                <div id="quick-export-menu" class="pane-action-menu quick-export-menu" role="menu" aria-label="导出格式" hidden>
-                  <button type="button" data-quick-action="export-current-md" data-convert role="menuitem" title="导出当前内容为 Markdown">
-                    <span class="action-format-badge">MD</span>
-                    <span class="action-format-label">Markdown 文档</span>
-                  </button>
-                  <button type="button" data-quick-action="export-current-html" data-convert role="menuitem" title="导出当前内容为 HTML 网页">
-                    <span class="action-format-badge">HTML</span>
-                    <span class="action-format-label">网页文档</span>
-                  </button>
-                  <button type="button" data-quick-action="export-current-docx" data-convert role="menuitem" title="导出当前内容为 Word">
-                    <span class="action-format-badge">DOCX</span>
-                    <span class="action-format-label">Word 文档</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
           <div id="preview" aria-label="Markdown 渲染输出"></div>
           <pre id="raw-output" hidden tabindex="0" aria-label="转换后的 Markdown 原始文本"></pre>
         </article>
+        <!-- 拖放反馈层：挂在常驻 content-stage-body 内，预览/编辑两态都能提示 -->
+        <div id="input-drop-overlay" class="input-drop-overlay" role="status" aria-live="polite" aria-hidden="true">
+          <span class="input-drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <strong id="input-drop-title">松开以导入文件</strong>
+          <span id="input-drop-hint">支持 Markdown、Office、PDF、OpenDocument、RTF、EPUB 和 CSV</span>
+        </div>
+          </div><!-- /.content-stage-body -->
+        </div><!-- /.content-stage -->
+      </section>
+
+      <section id="settings-workspace" class="settings-workspace" aria-label="设置" hidden>
+        <aside class="settings-sidebar">
+          <div class="settings-sidebar-heading">
+            <button type="button" id="settings-close-btn" class="settings-back-button" aria-label="返回编辑器" title="返回编辑器">
+              <i class="ph ph-arrow-left" aria-hidden="true"></i>
+            </button>
+            <h1 class="sr-only">设置</h1>
+            <label class="settings-search">
+              <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+              <input id="settings-search-input" type="search" autocomplete="off" spellcheck="false" placeholder="搜索具体设置" aria-label="搜索设置" aria-controls="settings-search-results" aria-expanded="false" />
+            </label>
+            <div id="settings-search-results" class="settings-search-results" role="listbox" aria-label="设置搜索结果" hidden></div>
+          </div>
+          <nav class="settings-nav" aria-label="设置分类">
+            <button type="button" data-settings-page="general"><i class="ph ph-gear-six" aria-hidden="true"></i><span>常规</span></button>
+            <button type="button" data-settings-page="appearance" class="is-active" aria-current="page"><i class="ph ph-paint-brush" aria-hidden="true"></i><span>外观</span></button>
+            <button type="button" data-settings-page="editor"><i class="ph ph-code" aria-hidden="true"></i><span>编辑器</span></button>
+            <button type="button" data-settings-page="accessibility"><i class="ph ph-person-arms-spread" aria-hidden="true"></i><span>辅助功能</span></button>
+            <button type="button" data-settings-page="import"><i class="ph ph-download-simple" aria-hidden="true"></i><span>导入</span></button>
+            <button type="button" data-settings-page="export"><i class="ph ph-upload-simple" aria-hidden="true"></i><span>导出</span></button>
+            <button type="button" data-settings-page="associations"><i class="ph ph-link" aria-hidden="true"></i><span>文件关联</span></button>
+            <button type="button" data-settings-page="advanced"><i class="ph ph-sliders-horizontal" aria-hidden="true"></i><span>高级</span></button>
+            <span class="settings-nav-divider" role="presentation"></span>
+            <button type="button" data-settings-page="about"><i class="ph ph-info" aria-hidden="true"></i><span>关于</span></button>
+          </nav>
+          <p id="settings-search-empty" class="settings-search-empty" hidden>没有匹配的设置</p>
+          <footer class="settings-footer">
+            <span id="settings-save-status"><i class="ph ph-check-circle" aria-hidden="true"></i>更改已自动保存</span>
+          </footer>
+        </aside>
+
+        <div class="settings-main">
+          <div class="settings-scroll">
+            <section class="settings-page" data-settings-panel="general" aria-labelledby="settings-general-title" hidden>
+              <header class="settings-page-header">
+                <p class="settings-eyebrow">MarkFlow</p>
+                <h2 id="settings-general-title">常规</h2>
+                <p>控制启动、保存与工作区行为。</p>
+              </header>
+              <div class="settings-section settings-group-section">
+                <h3>启动</h3>
+                <p class="settings-section-note">决定每次打开 MarkFlow 时从哪里继续。</p>
+                <div class="settings-control-row">
+                  <span><strong id="restore-session-label">启动时恢复上次会话</strong><small>直接启动 MarkFlow 时恢复上次文档；通过双击文件启动时始终优先打开该文件。</small></span>
+                  <button type="button" id="restore-session-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="restore-session-label restore-session-value"><span class="settings-switch-track"><span></span></span><span id="restore-session-value" class="sr-only">开启</span></button>
+                </div>
+              </div>
+              <div class="settings-section settings-group-section">
+                <h3>保存与保护</h3>
+                <div class="settings-control-row">
+                  <span><strong id="auto-save-files-label">自动保存 Markdown 文件</strong><small>编辑已打开的本地 .md 文件时，停止输入后自动写回磁盘；会话草稿始终保留。</small></span>
+                  <button type="button" id="auto-save-files-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="auto-save-files-label auto-save-files-value"><span class="settings-switch-track"><span></span></span><span id="auto-save-files-value" class="sr-only">开启</span></button>
+                </div>
+                <div class="settings-row settings-static-row">
+                  <div><strong>未保存草稿保护</strong><span>即使关闭文件自动保存，会话草稿仍会在本机保留，避免意外丢失。</span></div>
+                  <span class="settings-state-pill"><i class="ph ph-shield-check" aria-hidden="true"></i>始终开启</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-page is-active" data-settings-panel="appearance" aria-labelledby="settings-appearance-title">
+              <header class="settings-page-header">
+                <p class="settings-eyebrow">个性化</p>
+                <h2 id="settings-appearance-title">外观</h2>
+                <p>先选择整体风格，再按需要微调背景与可读性。所有效果都会实时应用。</p>
+              </header>
+
+              <div class="appearance-layout">
+                <div class="appearance-controls">
+                  <section class="settings-section appearance-section" aria-labelledby="appearance-basics-title">
+                    <div class="settings-section-heading">
+                      <div><h3 id="appearance-basics-title">基础外观</h3><p>先确定主题和信息密度，这两项会影响整个应用。</p></div>
+                    </div>
+                    <div class="appearance-subsection">
+                      <p class="settings-section-note">应用主题</p>
+                      <div class="settings-choice-grid theme-choice-grid" role="radiogroup" aria-label="应用主题">
+                        <button type="button" class="settings-choice-card" data-appearance-theme="light" role="radio" aria-checked="true">
+                          <span class="choice-preview theme-light-preview"><i class="ph ph-sun" aria-hidden="true"></i></span>
+                          <span>浅色</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="settings-choice-card" data-appearance-theme="dark" role="radio" aria-checked="false">
+                          <span class="choice-preview theme-dark-preview"><i class="ph ph-moon" aria-hidden="true"></i></span>
+                          <span>深色</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="settings-choice-card" data-appearance-theme="system" role="radio" aria-checked="false">
+                          <span class="choice-preview theme-system-preview"><i class="ph ph-desktop" aria-hidden="true"></i></span>
+                          <span>跟随系统</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="appearance-subsection">
+                      <p class="settings-section-note">界面密度</p>
+                      <div class="settings-choice-grid density-choice-grid" role="radiogroup" aria-label="界面密度">
+                        <button type="button" class="settings-choice-card density-card" data-interface-density="compact" role="radio" aria-checked="false"><span class="choice-preview"><i class="ph ph-rows" aria-hidden="true"></i></span><span>紧凑</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="settings-choice-card density-card" data-interface-density="comfortable" role="radio" aria-checked="true"><span class="choice-preview"><i class="ph ph-list-dashes" aria-hidden="true"></i></span><span>舒适</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="settings-section appearance-section" aria-labelledby="appearance-background-title">
+                    <div class="settings-section-heading">
+                      <div><h3 id="appearance-background-title">工作区背景</h3><p>预设负责整体气氛，材质和高级选项用于进一步微调。</p></div>
+                    </div>
+                    <div class="appearance-subsection">
+                      <p class="settings-section-note">背景预设</p>
+                      <div class="background-preset-grid" role="radiogroup" aria-label="背景预设">
+                        <button type="button" class="background-preset-card" data-background-preset="mist" role="radio" aria-checked="true"><span class="background-preset-preview preset-mist-preview" aria-hidden="true"></span><span>云雾蓝</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="sand" role="radio" aria-checked="false"><span class="background-preset-preview preset-sand-preview" aria-hidden="true"></span><span>暖杏</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="mint" role="radio" aria-checked="false"><span class="background-preset-preview preset-mint-preview" aria-hidden="true"></span><span>薄荷绿</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="blush" role="radio" aria-checked="false"><span class="background-preset-preview preset-blush-preview" aria-hidden="true"></span><span>樱花粉</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="lavender" role="radio" aria-checked="false"><span class="background-preset-preview preset-lavender-preview" aria-hidden="true"></span><span>薰衣草</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="mountains" role="radio" aria-checked="false"><span class="background-preset-preview preset-mountains-preview" aria-hidden="true"></span><span>远山雾</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="sunrise" role="radio" aria-checked="false"><span class="background-preset-preview preset-sunrise-preview" aria-hidden="true"></span><span>晨曦</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="background-preset-card" data-background-preset="custom" role="radio" aria-checked="false"><span class="background-preset-preview preset-custom-preview" aria-hidden="true"><i class="ph ph-image-square"></i></span><span>自定义</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                      </div>
+                    </div>
+
+                    <div class="appearance-subsection">
+                      <p class="settings-section-note">背景材质</p>
+                      <div class="material-choice-grid" role="radiogroup" aria-label="背景材质">
+                        <button type="button" class="material-choice" data-background-material="solid" role="radio" aria-checked="true"><i class="ph ph-circle" aria-hidden="true"></i><span>纯色</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="material-choice" data-background-material="paper" role="radio" aria-checked="false"><i class="ph ph-newspaper" aria-hidden="true"></i><span>纸张</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="material-choice" data-background-material="parchment" role="radio" aria-checked="false"><i class="ph ph-scroll" aria-hidden="true"></i><span>羊皮纸</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                        <button type="button" class="material-choice" data-background-material="grid" role="radio" aria-checked="false"><i class="ph ph-grid-four" aria-hidden="true"></i><span>网格</span><i class="ph ph-check-circle choice-check" aria-hidden="true"></i></button>
+                      </div>
+                    </div>
+
+                    <div class="settings-control-row settings-background-file">
+                      <div><strong>自定义背景</strong><span id="background-file-name" title="未选择背景素材">未选择背景素材</span></div>
+                      <div class="settings-inline-actions">
+                        <button type="button" id="choose-background-btn" class="settings-secondary-btn"><i class="ph ph-folder-open" aria-hidden="true"></i>选择图片或视频</button>
+                        <button type="button" id="clear-background-btn" class="settings-icon-btn" aria-label="清除背景素材" title="清除背景素材" disabled><i class="ph ph-trash" aria-hidden="true"></i></button>
+                      </div>
+                      <input id="background-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden />
+                    </div>
+
+                    <label class="settings-control-row" for="background-opacity-input">
+                      <span><strong>背景显示强度</strong><small>数值越低，文档内容越容易阅读。</small></span>
+                      <span class="settings-range-wrap"><input id="background-opacity-input" type="range" min="0" max="100" step="5" value="100" /><output id="background-opacity-value" for="background-opacity-input">100%</output></span>
+                    </label>
+                    <div class="settings-control-row">
+                      <span><strong id="adaptive-contrast-label">自动保证文字对比度</strong><small>根据背景自动调整按钮与界面的文字颜色。</small></span>
+                      <button type="button" id="adaptive-contrast-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="adaptive-contrast-label adaptive-contrast-value"><span class="settings-switch-track"><span></span></span><span id="adaptive-contrast-value" class="sr-only">开启</span></button>
+                    </div>
+
+                    <details class="settings-details">
+                      <summary><i class="ph ph-sliders-horizontal" aria-hidden="true"></i><span>高级背景与可读性</span><small>透明度、填充方式与文字颜色</small><i class="ph ph-caret-down settings-details-caret" aria-hidden="true"></i></summary>
+                      <div class="settings-details-body">
+                        <label class="settings-control-row" for="background-color-input"><span><strong>背景底色</strong><small>用于纯色背景和素材加载前的底色。</small></span><input id="background-color-input" class="settings-color-swatch" type="color" value="#e8eef5" /></label>
+                        <label class="settings-control-row" for="background-fit-select"><span><strong>背景适配</strong><small>决定自定义图片或视频如何填充窗口。</small></span><select id="background-fit-select" class="settings-select"><option value="cover">铺满窗口</option><option value="contain">完整显示</option><option value="fill">拉伸填充</option></select></label>
+                        <label class="settings-control-row" for="panel-opacity-input"><span><strong>面板不透明度</strong><small>调整工作区面板和按钮的透明程度。</small></span><span class="settings-range-wrap"><input id="panel-opacity-input" type="range" min="5" max="100" step="1" value="94" /><output id="panel-opacity-value" for="panel-opacity-input">94%</output></span></label>
+                        <label class="settings-control-row" for="code-block-opacity-input"><span><strong>代码块不透明度</strong><small>独立控制代码块背景强度。</small></span><span class="settings-range-wrap"><input id="code-block-opacity-input" type="range" min="0" max="100" step="1" value="36" /><output id="code-block-opacity-value" for="code-block-opacity-input">36%</output></span></label>
+                        <div class="settings-control-row"><span><strong id="panel-blur-label">面板背景模糊</strong><small>在支持的设备上启用玻璃模糊效果。</small></span><button type="button" id="panel-blur-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="panel-blur-label panel-blur-value"><span class="settings-switch-track"><span></span></span><span id="panel-blur-value" class="sr-only">开启</span></button></div>
+                        <label class="settings-control-row" for="button-text-color-input"><span><strong>按钮文字</strong></span><input id="button-text-color-input" class="settings-color-swatch" type="color" value="#172033" /></label>
+                        <label class="settings-control-row" for="editor-color-input"><span><strong>编辑器文字</strong></span><input id="editor-color-input" class="settings-color-swatch" type="color" value="#172033" /></label>
+                        <label class="settings-control-row" for="preview-color-input"><span><strong>预览文字</strong></span><input id="preview-color-input" class="settings-color-swatch" type="color" value="#1e293b" /></label>
+                      </div>
+                    </details>
+                  </section>
+                </div>
+
+                <aside class="appearance-preview-panel" aria-labelledby="appearance-preview-title">
+                  <div class="appearance-preview-heading">
+                    <div><span>实时预览</span><strong id="appearance-preview-title">编辑器工作区</strong></div>
+                    <span class="appearance-live-pill"><i class="ph ph-eye" aria-hidden="true"></i>已应用</span>
+                  </div>
+                  <div id="appearance-preview-canvas" class="appearance-preview-canvas" aria-hidden="true">
+                    <img id="appearance-preview-custom-image" alt="" hidden />
+                    <video id="appearance-preview-custom-video" muted loop playsinline hidden></video>
+                    <div class="appearance-preview-window">
+                      <div class="appearance-preview-toolbar"><i class="ph ph-sidebar-simple"></i><span>MarkFlow</span><i class="ph ph-gear-six"></i></div>
+                      <div class="appearance-preview-body">
+                        <div class="appearance-preview-sidebar"><strong>项目</strong><span>工作笔记.md</span><span>产品方案.docx</span></div>
+                        <div class="appearance-preview-document"><small>MARKDOWN</small><strong>让内容自然流动</strong><p>背景、面板与文字会作为一个整体实时变化。</p><code>专注阅读，也保留个性。</code></div>
+                      </div>
+                    </div>
+                  </div>
+                  <dl class="appearance-preview-summary">
+                    <div><dt>主题</dt><dd id="appearance-preview-theme">浅色</dd></div>
+                    <div><dt>背景</dt><dd id="appearance-preview-background">云雾蓝</dd></div>
+                    <div><dt>材质</dt><dd id="appearance-preview-material">纯色</dd></div>
+                    <div><dt>密度</dt><dd id="appearance-preview-density">舒适</dd></div>
+                  </dl>
+                  <button type="button" class="settings-secondary-btn appearance-reset-btn" data-reset-appearance><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i>恢复默认外观</button>
+                </aside>
+              </div>
+
+              <div id="appearance-undo-bar" class="appearance-undo-bar" hidden>
+                <span id="appearance-undo-message" aria-live="polite">外观已更新</span>
+                <button type="button" id="appearance-undo-btn">撤销</button>
+              </div>
+            </section>
+
+            <section class="settings-page" data-settings-panel="editor" aria-labelledby="settings-editor-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">写作体验</p><h2 id="settings-editor-title">编辑器</h2><p>控制编辑区的显示与交互方式。</p></header>
+              <div class="settings-section">
+                <h3>文字与显示</h3>
+                <label class="settings-control-row" for="editor-zoom-input"><span><strong>内容显示比例</strong><small>同时缩放编辑区和预览区，也可使用 Ctrl + 滚轮调整。</small></span><span class="settings-range-wrap"><input id="editor-zoom-input" type="range" min="70" max="180" step="10" value="100" /><output id="editor-zoom-value" for="editor-zoom-input">100%</output></span></label>
+                <label class="settings-control-row" for="editor-font-size-input"><span><strong>编辑器字号</strong><small>只调整 Markdown 源码编辑区，不改变预览排版。</small></span><span class="settings-range-wrap"><input id="editor-font-size-input" type="range" min="12" max="20" step="1" value="14" /><output id="editor-font-size-value" for="editor-font-size-input">14 px</output></span></label>
+                <label class="settings-control-row" for="editor-line-height-input"><span><strong>编辑器行距</strong><small>较宽的行距更适合长时间写作，紧凑行距可显示更多内容。</small></span><span class="settings-range-wrap"><input id="editor-line-height-input" type="range" min="1.4" max="2" step="0.05" value="1.75" /><output id="editor-line-height-value" for="editor-line-height-input">1.75</output></span></label>
+              </div>
+              <div class="settings-section">
+                <h3>编辑辅助</h3>
+                <div class="settings-control-row"><span><strong id="line-numbers-label">显示行号</strong><small>在源码编辑区左侧显示 Markdown 行号。</small></span><button type="button" id="line-numbers-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="line-numbers-label line-numbers-value"><span class="settings-switch-track"><span></span></span><span id="line-numbers-value" class="sr-only">开启</span></button></div>
+                <div class="settings-control-row"><span><strong id="active-line-label">突出显示当前行</strong><small>标记光标所在行及对应行号，帮助定位。</small></span><button type="button" id="active-line-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="active-line-label active-line-value"><span class="settings-switch-track"><span></span></span><span id="active-line-value" class="sr-only">开启</span></button></div>
+                <div class="settings-control-row"><span><strong id="line-wrapping-label">自动换行</strong><small>长行在编辑区边缘折行；关闭后可横向滚动。</small></span><button type="button" id="line-wrapping-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="line-wrapping-label line-wrapping-value"><span class="settings-switch-track"><span></span></span><span id="line-wrapping-value" class="sr-only">开启</span></button></div>
+                <div class="settings-control-row"><span><strong id="spell-check-label">系统拼写检查</strong><small>在源码编辑区使用操作系统的拼写提示；技术文档可保持关闭以减少干扰。</small></span><button type="button" id="spell-check-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="spell-check-label spell-check-value"><span class="settings-switch-track"><span></span></span><span id="spell-check-value" class="sr-only">关闭</span></button></div>
+                <div class="settings-row settings-static-row"><div><strong>大文档轻量模式</strong><span>打开超大 Markdown 时自动降低语法装饰，保持滚动流畅。</span></div><span class="settings-state-pill"><i class="ph ph-lightning" aria-hidden="true"></i>自动</span></div>
+              </div>
+            </section>
+
+            <section class="settings-page" data-settings-panel="accessibility" aria-labelledby="settings-accessibility-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">可访问性</p><h2 id="settings-accessibility-title">辅助功能</h2><p>降低视觉干扰，并提高界面在不同视力与运动敏感需求下的可读性。</p></header>
+              <div class="settings-section">
+                <h3>视觉舒适度</h3>
+                <div class="settings-control-row"><span><strong id="reduce-transparency-label">降低透明度</strong><small>将玻璃面板改为更实的表面，减少背景穿透和视觉混杂。</small></span><button type="button" id="reduce-transparency-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="reduce-transparency-label reduce-transparency-value"><span class="settings-switch-track"><span></span></span><span id="reduce-transparency-value" class="sr-only">关闭</span></button></div>
+                <div class="settings-control-row"><span><strong id="enhanced-contrast-label">增强界面对比度</strong><small>加深文字、边框与选中状态，帮助快速识别控件边界。</small></span><button type="button" id="enhanced-contrast-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="enhanced-contrast-label enhanced-contrast-value"><span class="settings-switch-track"><span></span></span><span id="enhanced-contrast-value" class="sr-only">关闭</span></button></div>
+              </div>
+              <div class="settings-section">
+                <h3>动态效果</h3>
+                <div class="settings-control-row"><span><strong id="reduce-motion-label">减少动态效果</strong><small>关闭非必要过渡与动画；系统已启用“减少动态效果”时也会自动尊重。</small></span><button type="button" id="reduce-motion-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="reduce-motion-label reduce-motion-value"><span class="settings-switch-track"><span></span></span><span id="reduce-motion-value" class="sr-only">关闭</span></button></div>
+                <div class="settings-info-card"><i class="ph ph-person-arms-spread" aria-hidden="true"></i><p><strong>设置会立即应用到整个程序。</strong>辅助功能偏好只保存在当前设备，不会写入你的文档。</p></div>
+              </div>
+            </section>
+
+            <section class="settings-page" data-settings-panel="import" aria-labelledby="settings-import-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">Office 与图片</p><h2 id="settings-import-title">导入</h2><p>决定导入文档时如何处理原始图片。</p></header>
+              <div class="settings-section"><h3>浏览行为</h3><div class="settings-row settings-static-row"><div><strong>Office 与 PDF 只读浏览</strong><span>浏览 Word、Excel、PowerPoint 或 PDF 时不会要求保存；只有编辑真实 Markdown 草稿时才启用离开保护。</span></div><span class="settings-state-pill"><i class="ph ph-eye" aria-hidden="true"></i>始终</span></div></div>
+              <div class="settings-section"><h3>Word 图片</h3><div class="settings-control-row"><span><strong id="save-word-images-label">额外保存原图到本地</strong><small>预览始终使用压缩 Base64；开启后再把高清原图保存到“文档名_images”文件夹。</small></span><button type="button" id="save-word-images-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="save-word-images-label save-word-images-value"><span class="settings-switch-track"><span></span></span><span id="save-word-images-value" class="sr-only">关闭</span></button></div><div class="settings-info-card"><i class="ph ph-info" aria-hidden="true"></i><p><strong>有 200 多张图片也不用手动复制。</strong>关闭时不落盘；开启时由 MarkFlow 一次性自动保存并维护引用。</p></div></div>
+            </section>
+
+            <section class="settings-page" data-settings-panel="export" aria-labelledby="settings-export-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">Markdown 可移植性</p><h2 id="settings-export-title">导出</h2><p>由你决定导出的 .md 文件如何携带图片。</p></header>
+              <div class="settings-section"><div class="settings-section-heading"><div><h3>Markdown 图片策略</h3><p>先选策略，再决定只用于下一次导出，还是保存为今后的默认值。</p></div><span id="export-default-badge" class="settings-state-pill">默认：Base64</span></div><div class="settings-radio-list" role="radiogroup" aria-label="Markdown 图片策略">
+                <button type="button" data-export-image-mode="base64" role="radio" aria-checked="true"><span class="settings-radio-dot"></span><span><strong>嵌入 Base64</strong><small>单个 .md 文件即可查看全部图片，最便携；文件体积会更大。</small></span><em>推荐</em></button>
+                <button type="button" data-export-image-mode="folder" role="radio" aria-checked="false"><span class="settings-radio-dot"></span><span><strong>Markdown + 图片文件夹</strong><small>图片自动导出到同名文件夹，Markdown 保持较小，适合 Git 和长期维护。</small></span></button>
+                <button type="button" data-export-image-mode="original" role="radio" aria-checked="false"><span class="settings-radio-dot"></span><span><strong>保留原始引用</strong><small>不复制或转换图片；适合路径稳定、由你自行管理素材的项目。</small></span></button>
+              </div><div class="export-scope-actions"><button type="button" id="use-next-export-btn" class="settings-secondary-btn"><i class="ph ph-arrow-bend-down-right" aria-hidden="true"></i>仅用于下一次导出</button><button type="button" id="save-export-default-btn" class="settings-primary-btn"><i class="ph ph-check" aria-hidden="true"></i>设为默认策略</button></div></div>
+              <div class="settings-section"><h3>当前文档影响</h3><div class="export-impact-card"><span class="export-impact-icon"><i class="ph ph-file-md" aria-hidden="true"></i></span><div><strong id="export-impact-title">单文件，便于分享</strong><span id="export-impact-detail">正文大小会在打开设置时实时估算。</span></div><dl><div><dt>正文</dt><dd id="export-text-size">0 KB</dd></div><div><dt>图片引用</dt><dd id="export-image-count">0</dd></div></dl></div><p class="settings-section-note">估算基于当前 Markdown 正文和已嵌入的 Base64 数据；Office 原图会在真正导出时读取，因此最终大小可能变化。</p></div>
+            </section>
+
+            <section class="settings-page" data-settings-panel="associations" aria-labelledby="settings-associations-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">Windows</p><h2 id="settings-associations-title">文件关联</h2><p>让 MarkFlow 出现在 Markdown 的打开方式与新建菜单中。</p></header>
+              <div class="settings-section"><h3>.md 文件</h3><div class="settings-action-card"><i class="ph ph-file-md" aria-hidden="true"></i><div><strong>启用 Markdown 打开方式</strong><span>注册到当前 Windows 用户，无需管理员权限。</span></div><div class="settings-action-controls"><span id="md-handler-status" class="settings-association-status" role="status">正在检查…</span><button type="button" class="settings-primary-btn" data-setting="open-with">启用</button></div></div><div class="settings-action-card"><i class="ph ph-app-window" aria-hidden="true"></i><div><strong>设为默认 Markdown 程序</strong><span>打开系统默认应用页面，由你完成最终确认。</span></div><button type="button" class="settings-secondary-btn" data-setting="default-app">打开系统设置</button></div></div>
+            </section>
+
+            <section class="settings-page" data-settings-panel="advanced" aria-labelledby="settings-advanced-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">维护</p><h2 id="settings-advanced-title">高级</h2><p>备份偏好、访问支持工具或安全地恢复默认值。</p></header>
+              <div class="settings-section"><h3>设置备份</h3><div class="settings-action-card"><i class="ph ph-download-simple" aria-hidden="true"></i><div><strong>导出设置备份</strong><span>保存常规、外观、编辑器、辅助功能、导入与导出偏好；不包含文档和背景媒体。</span></div><button type="button" id="export-settings-backup-btn" class="settings-secondary-btn">导出备份</button></div><div class="settings-action-card"><i class="ph ph-upload-simple" aria-hidden="true"></i><div><strong>恢复设置备份</strong><span>从 MarkFlow 设置文件恢复偏好，并立即应用到当前窗口。</span></div><button type="button" id="import-settings-backup-btn" class="settings-secondary-btn">选择备份</button><input id="settings-backup-input" type="file" accept="application/json,.json" hidden /></div></div>
+              <div class="settings-section"><h3>支持与诊断</h3><div class="settings-action-card"><i class="ph ph-stethoscope" aria-hidden="true"></i><div><strong>本机诊断工具</strong><span>复制环境信息，或打开配置、日志与许可文件。</span></div><button type="button" class="settings-secondary-btn" data-open-settings-page="about">前往“关于”</button></div></div>
+              <div class="settings-section"><h3>重置</h3><div class="settings-action-card"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i><div><strong>恢复默认外观</strong><span>重置主题、背景、颜色与界面密度，不会删除文档。</span></div><button type="button" id="reset-appearance-btn" class="settings-secondary-btn" data-reset-appearance>恢复外观</button></div><div class="settings-action-card settings-danger-card"><i class="ph ph-warning-circle" aria-hidden="true"></i><div><strong>恢复全部默认设置</strong><span>重置常规、外观、编辑器、辅助功能、导入和导出偏好；不会删除文档、草稿或项目。</span></div><button type="button" id="reset-all-settings-btn" class="settings-danger-btn">全部重置</button></div></div>
+            </section>
+
+            <section class="settings-page settings-about-page" data-settings-panel="about" aria-labelledby="settings-about-title" hidden>
+              <header class="settings-page-header"><p class="settings-eyebrow">产品与支持</p><h2 id="settings-about-title">关于 MarkFlow</h2><p>查看版本、运行环境、隐私承诺与本机支持工具。</p></header>
+
+              <div class="about-hero" aria-labelledby="about-product-name">
+                <span class="about-app-mark" aria-hidden="true"><i class="ph ph-file-md"></i></span>
+                <div class="about-hero-copy">
+                  <p>本地文档工作台</p>
+                  <h3 id="about-product-name">MarkFlow</h3>
+                  <span>让 Markdown、Word、Excel 与常见办公文档在一个安静、可靠的工作区中流动。</span>
+                  <div class="about-badges" aria-label="产品状态">
+                    <span><i class="ph ph-shield-check" aria-hidden="true"></i>本地优先</span>
+                    <span id="about-version-badge">版本 1.1.0</span>
+                    <span>稳定版</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <h3>版本与运行环境</h3>
+                <div class="about-meta-grid" aria-label="版本与运行环境">
+                  <div><i class="ph ph-package" aria-hidden="true"></i><span><small>应用版本</small><strong id="about-version">1.1.0</strong></span></div>
+                  <div><i class="ph ph-desktop" aria-hidden="true"></i><span><small>运行平台</small><strong id="about-platform">正在读取…</strong></span></div>
+                  <div><i class="ph ph-cpu" aria-hidden="true"></i><span><small>桌面内核</small><strong id="about-runtime">Tauri · Rust</strong></span></div>
+                  <div><i class="ph ph-fingerprint" aria-hidden="true"></i><span><small>应用标识</small><strong id="about-identifier">com.exchangemd.app</strong></span></div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <h3>支持与诊断</h3>
+                <p class="settings-section-note">出现问题时，可复制不包含文档内容的环境信息，或打开对应的本机目录。</p>
+                <div class="about-support-grid">
+                  <button type="button" id="copy-diagnostics-btn" class="about-support-action">
+                    <i class="ph ph-copy" aria-hidden="true"></i><span><strong>复制诊断信息</strong><small>版本、系统与运行环境</small></span><i class="ph ph-caret-right" aria-hidden="true"></i>
+                  </button>
+                  <button type="button" id="open-config-dir-btn" class="about-support-action">
+                    <i class="ph ph-folder-open" aria-hidden="true"></i><span><strong>打开配置目录</strong><small>偏好与本机配置</small></span><i class="ph ph-arrow-square-out" aria-hidden="true"></i>
+                  </button>
+                  <button type="button" id="open-log-dir-btn" class="about-support-action">
+                    <i class="ph ph-file-text" aria-hidden="true"></i><span><strong>打开日志目录</strong><small>运行日志与诊断文件</small></span><i class="ph ph-arrow-square-out" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <h3>隐私与数据</h3>
+                <div class="about-privacy-card">
+                  <i class="ph ph-lock-key" aria-hidden="true"></i>
+                  <div><strong>你的文档默认只在本机处理</strong><span>MarkFlow 不要求账户，不会主动上传文档内容、图片或转换结果。诊断信息同样不包含文档正文。</span></div>
+                  <span class="settings-state-pill"><i class="ph ph-check-circle" aria-hidden="true"></i>本地处理</span>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <h3>技术与许可</h3>
+                <div class="about-tech-grid" aria-label="核心技术">
+                  <div><i class="ph ph-app-window" aria-hidden="true"></i><span><strong>Tauri + Rust</strong><small>桌面外壳与本地处理引擎</small></span></div>
+                  <div><i class="ph ph-code" aria-hidden="true"></i><span><strong>TypeScript</strong><small>界面、状态与交互逻辑</small></span></div>
+                  <div><i class="ph ph-brackets-curly" aria-hidden="true"></i><span><strong>CodeMirror 6</strong><small>Markdown 编辑体验</small></span></div>
+                  <div><i class="ph ph-files" aria-hidden="true"></i><span><strong>Anydoc 与文档引擎</strong><small>Office 与常见格式转换</small></span></div>
+                </div>
+                <div class="about-license-row">
+                  <div><strong>开放源代码许可</strong><span>MarkFlow 采用 MIT License，并依法保留第三方组件声明。</span></div>
+                  <div class="settings-inline-actions">
+                    <button type="button" id="open-license-btn" class="settings-secondary-btn">MIT License</button>
+                    <button type="button" id="open-third-party-btn" class="settings-secondary-btn">第三方声明</button>
+                  </div>
+                </div>
+                <p class="about-copyright">© 2026 PanJitao · MarkFlow</p>
+              </div>
+            </section>
+          </div>
+        </div>
+
       </section>
 
       <footer class="statusbar">
         <span class="spinner" id="spinner" aria-hidden="true"></span>
         <span id="status" role="status" aria-live="polite">就绪</span>
+        <button type="button" id="task-cancel-btn" class="task-cancel-btn" hidden>停止任务</button>
         <span class="status-right">
           <span id="word-count">0 字</span>
           <span id="zoom-level" aria-label="内容显示比例 100%">100%</span>
         </span>
       </footer>
     </div>
-
-    <dialog id="appearance-dialog" class="appearance-dialog" aria-labelledby="appearance-title">
-      <form method="dialog">
-        <header class="appearance-header">
-          <h2 id="appearance-title">外观设置</h2>
-          <button class="appearance-close icon-btn" value="close" aria-label="关闭外观设置" title="关闭">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
-        </header>
-
-        <div class="appearance-body">
-          <div class="appearance-media-row">
-            <div class="appearance-media-copy">
-              <span class="appearance-label">背景素材</span>
-              <span id="background-file-name" class="appearance-value" title="未选择背景素材">未选择</span>
-            </div>
-            <div class="appearance-media-actions">
-              <button type="button" id="choose-background-btn">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6l2 2h8v10H4V6zm2 3v7h12v-6h-7l-2-2H6v1z" fill="currentColor"/></svg>
-                选择
-              </button>
-              <button type="button" id="clear-background-btn" disabled>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12M9 7V4h6v3m-8 0 1 13h8l1-13M10 10v7m4-7v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                清除
-              </button>
-            </div>
-            <input id="background-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" hidden />
-          </div>
-
-          <label class="appearance-control" for="background-color-input">
-            <span class="appearance-label">背景底色</span>
-            <input id="background-color-input" class="color-swatch" type="color" value="#e8eef5" />
-          </label>
-
-          <label class="appearance-control" for="background-fit-select">
-            <span class="appearance-label">背景适配</span>
-            <select id="background-fit-select" class="appearance-select">
-              <option value="cover">铺满窗口（推荐）</option>
-              <option value="contain">完整显示</option>
-              <option value="fill">拉伸填充</option>
-            </select>
-          </label>
-
-          <label class="appearance-control appearance-range" for="background-opacity-input">
-            <span class="appearance-label">背景不透明度</span>
-            <span class="range-wrap">
-              <input id="background-opacity-input" type="range" min="0" max="100" step="5" value="100" />
-              <output id="background-opacity-value" for="background-opacity-input">100%</output>
-            </span>
-          </label>
-
-          <label class="appearance-control appearance-range" for="panel-opacity-input">
-            <span class="appearance-label">面板与按钮不透明度</span>
-            <span class="range-wrap">
-              <input id="panel-opacity-input" type="range" min="5" max="100" step="1" value="94" />
-              <output id="panel-opacity-value" for="panel-opacity-input">94%</output>
-            </span>
-          </label>
-
-          <label class="appearance-control appearance-range" for="code-block-opacity-input">
-            <span class="appearance-label">代码块背景不透明度</span>
-            <span class="range-wrap">
-              <input id="code-block-opacity-input" type="range" min="0" max="100" step="1" value="36" />
-              <output id="code-block-opacity-value" for="code-block-opacity-input">36%</output>
-            </span>
-          </label>
-
-          <div class="appearance-control">
-            <span id="adaptive-contrast-label" class="appearance-label">自动反色显示</span>
-            <button
-              type="button"
-              id="adaptive-contrast-toggle"
-              class="appearance-switch"
-              role="switch"
-              aria-checked="true"
-              aria-labelledby="adaptive-contrast-label adaptive-contrast-value"
-            >
-              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-              <span id="adaptive-contrast-value" class="switch-value">开启</span>
-            </button>
-          </div>
-
-          <div class="appearance-control">
-            <span id="panel-blur-label" class="appearance-label">面板背景模糊</span>
-            <button
-              type="button"
-              id="panel-blur-toggle"
-              class="appearance-switch"
-              role="switch"
-              aria-checked="true"
-              aria-labelledby="panel-blur-label panel-blur-value"
-            >
-              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-              <span id="panel-blur-value" class="switch-value">开启</span>
-            </button>
-          </div>
-
-          <label class="appearance-control" for="button-text-color-input">
-            <span class="appearance-label">按钮文字</span>
-            <input id="button-text-color-input" class="color-swatch" type="color" value="#172033" />
-          </label>
-
-          <label class="appearance-control" for="editor-color-input">
-            <span class="appearance-label">输入区字体</span>
-            <input id="editor-color-input" class="color-swatch" type="color" value="#172033" />
-          </label>
-
-          <label class="appearance-control" for="preview-color-input">
-            <span class="appearance-label">输出区字体</span>
-            <input id="preview-color-input" class="color-swatch" type="color" value="#1e293b" />
-          </label>
-        </div>
-
-        <footer class="appearance-footer">
-          <button type="button" id="reset-appearance-btn">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            恢复默认
-          </button>
-          <button class="primary" value="done">完成</button>
-        </footer>
-      </form>
-    </dialog>
 
     <div id="sidebar-context-menu" class="sidebar-context-menu" role="menu" aria-label="项目右键菜单" hidden></div>
 
@@ -567,6 +745,7 @@
           </label>
         </div>
         <footer class="app-dialog-footer">
+          <button type="button" id="app-dialog-secondary" class="app-dialog-btn app-dialog-btn-secondary" value="secondary" hidden>不保存</button>
           <button type="button" id="app-dialog-cancel" class="app-dialog-btn app-dialog-btn-secondary" value="cancel">取消</button>
           <button type="submit" id="app-dialog-confirm" class="app-dialog-btn app-dialog-btn-primary" value="confirm">确定</button>
         </footer>

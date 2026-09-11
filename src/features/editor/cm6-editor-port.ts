@@ -36,6 +36,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { bracketMatching, indentOnInput } from '@codemirror/language'
 import type {
   EditorCoords,
+  EditorDisplayPreferences,
   EditorKeyHandlers,
   EditorPort,
   EditorSelection as PortSelection,
@@ -50,6 +51,27 @@ export type CreateCm6EditorPortOptions = {
 
 /** 查找装饰上限：避免万级匹配一次建 Range 卡顿 */
 const MAX_FIND_DECORATIONS = 400
+
+/**
+ * CodeMirror 的 Markdown Lezer 解析器在超大正文或超长单行上会同步占用 UI 线程。
+ * 大文档仍保留编辑、选区、撤销与换行，只暂停语法相关扩展；重新打开小文档时自动恢复。
+ */
+const LIGHT_SYNTAX_DOC_CHARS = 250_000
+const LIGHT_SYNTAX_LINE_CHARS = 50_000
+
+function needsLightSyntax(text: string) {
+  if (text.length >= LIGHT_SYNTAX_DOC_CHARS) return true
+  let lineChars = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) {
+      lineChars = 0
+      continue
+    }
+    lineChars += 1
+    if (lineChars >= LIGHT_SYNTAX_LINE_CHARS) return true
+  }
+  return false
+}
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n))
@@ -137,22 +159,48 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
   let suppressChange = false
   let destroyed = false
   let lightChrome = false
+  let lightSyntax = false
+  let displayPreferences: EditorDisplayPreferences = {
+    fontSize: 14,
+    lineHeight: 1.75,
+    showLineNumbers: true,
+    highlightActiveLine: true,
+    lineWrapping: true,
+    spellCheck: false,
+  }
 
   const keyHandlers = options.keyHandlers ?? {}
   const chromeCompartment = new Compartment()
+  const syntaxCompartment = new Compartment()
+  const wrappingCompartment = new Compartment()
 
   function chromeExtensions(light: boolean): Extension {
     if (light) {
       // 大文档：去掉行号与当前行高亮，减 gutter/layer 开销
       return []
     }
-    // gutters({ fixed:false }) → 不用 position:sticky，避免 WebView2 下 gutter 不占 flex 宽叠到正文
-    return [
-      gutters({ fixed: false }),
-      lineNumbers(),
-      highlightActiveLine(),
-      highlightActiveLineGutter(),
-    ]
+    const extensions: Extension[] = []
+    if (displayPreferences.showLineNumbers) {
+      // fixed:false 避免 WebView2 下 gutter 不占 flex 宽、叠到正文。
+      extensions.push(gutters({ fixed: false }), lineNumbers())
+      if (displayPreferences.highlightActiveLine) extensions.push(highlightActiveLineGutter())
+    }
+    if (displayPreferences.highlightActiveLine) extensions.push(highlightActiveLine())
+    return extensions
+  }
+
+  function syntaxExtensions(light: boolean): Extension {
+    if (light) return []
+    return [indentOnInput(), bracketMatching(), markdown()]
+  }
+
+  function setLightSyntax(enabled: boolean) {
+    if (lightSyntax === enabled) return
+    lightSyntax = enabled
+    view.dispatch({
+      effects: syntaxCompartment.reconfigure(syntaxExtensions(enabled)),
+    })
+    host.classList.toggle('is-light-syntax', enabled)
   }
 
   const appKeymap = keymap.of([
@@ -192,23 +240,21 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
 
   const extensions: Extension[] = [
     chromeCompartment.of(chromeExtensions(false)),
+    syntaxCompartment.of(syntaxExtensions(false)),
+    wrappingCompartment.of(EditorView.lineWrapping),
     drawSelection(),
     rectangularSelection(),
     crosshairCursor(),
     history({ minDepth: 100 }),
-    indentOnInput(),
-    bracketMatching(),
-    markdown(),
     keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
     appKeymap,
     updateListener,
     findHighlightsField,
-    EditorView.lineWrapping,
     EditorView.theme({
       '&': {
         height: '100%',
         minHeight: '0',
-        fontSize: 'calc(14px * var(--content-scale))',
+        fontSize: 'calc(var(--editor-font-size, 14px) * var(--content-scale))',
         outline: 'none',
         border: 'none',
       },
@@ -218,7 +264,7 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
         flexDirection: 'row',
         alignItems: 'flex-start',
         fontFamily: "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
-        lineHeight: '1.75',
+        lineHeight: 'var(--editor-line-height, 1.75)',
         overflow: 'auto',
         height: '100%',
         minHeight: '0',
@@ -293,6 +339,14 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
   }
   scrollEl.addEventListener('scroll', onScroll, { passive: true })
 
+  // host 可能从 display:none 变可见（默认预览 → 切编辑）或随窗口缩放：
+  // CM6 不会自动重测 viewport，这里观察尺寸变化，可见时强制刷新，避免编辑区空白/错位
+  const resizeObserver = new ResizeObserver(() => {
+    if (host.offsetParent == null || destroyed) return
+    view.requestMeasure()
+  })
+  resizeObserver.observe(host)
+
   function getValue() {
     return view.state.doc.toString()
   }
@@ -319,7 +373,10 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
     const scroll = opts.scroll ?? 'preserve'
     const select = opts.select ?? 'preserve'
     const prevSel = getSelection()
-    const len = text.length
+    const safeText = typeof text === 'string' ? text : String(text ?? '')
+    const len = safeText.length
+    // 必须在整篇 dispatch 前切轻量模式；dispatch 后再切已来不及阻止同步解析卡顿。
+    setLightSyntax(needsLightSyntax(safeText))
     let anchor = 0
     let head = 0
     if (select === 'start') {
@@ -334,7 +391,7 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
     suppressChange = true
     try {
       view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
+        changes: { from: 0, to: view.state.doc.length, insert: safeText },
         selection: EditorSelection.single(anchor, head),
         annotations: Transaction.addToHistory.of(false),
       })
@@ -437,6 +494,30 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
     host.classList.toggle('is-light-chrome', enabled)
   }
 
+  function setDisplayPreferences(preferences: EditorDisplayPreferences) {
+    if (
+      displayPreferences.showLineNumbers === preferences.showLineNumbers
+      && displayPreferences.highlightActiveLine === preferences.highlightActiveLine
+      && displayPreferences.lineWrapping === preferences.lineWrapping
+      && displayPreferences.fontSize === preferences.fontSize
+      && displayPreferences.lineHeight === preferences.lineHeight
+      && displayPreferences.spellCheck === preferences.spellCheck
+    ) return
+    displayPreferences = { ...preferences }
+    view.dispatch({
+      effects: [
+        chromeCompartment.reconfigure(chromeExtensions(lightChrome)),
+        wrappingCompartment.reconfigure(
+          displayPreferences.lineWrapping ? EditorView.lineWrapping : [],
+        ),
+      ],
+    })
+    host.classList.toggle('is-line-wrapping-disabled', !displayPreferences.lineWrapping)
+    host.style.setProperty('--editor-font-size', `${displayPreferences.fontSize}px`)
+    host.style.setProperty('--editor-line-height', String(displayPreferences.lineHeight))
+    view.contentDOM.spellcheck = displayPreferences.spellCheck
+  }
+
   const port: EditorPort = {
     host,
     getScrollEl: () => scrollEl,
@@ -493,8 +574,10 @@ export function createCm6EditorPort(options: CreateCm6EditorPortOptions): Editor
     setFindHighlights,
     clearFindHighlights,
     setLightChrome,
+    setDisplayPreferences,
     destroy: () => {
       destroyed = true
+      resizeObserver.disconnect()
       scrollEl.removeEventListener('scroll', onScroll)
       changeListeners.clear()
       selectionListeners.clear()

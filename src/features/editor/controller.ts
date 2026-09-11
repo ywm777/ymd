@@ -38,7 +38,6 @@ export type EditorDeps = {
   renderPreview: (value: string, options?: { immediate?: boolean }) => void
   updateCount: () => void
   schedulePersist: () => void
-  scheduleOutlineRefresh: () => void
   scheduleFindRefresh: () => void
   isFindOpen: () => boolean
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
@@ -214,7 +213,6 @@ export function createEditorController(
       deps.renderPreview(next, { immediate: true })
       deps.updateCount()
       deps.schedulePersist()
-      deps.scheduleOutlineRefresh()
       if (deps.isFindOpen()) deps.scheduleFindRefresh()
     } finally {
       writingPreviewTable = false

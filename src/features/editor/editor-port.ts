@@ -21,6 +21,15 @@ export type EditorCoords = {
   right: number
 }
 
+export type EditorDisplayPreferences = {
+  fontSize: number
+  lineHeight: number
+  showLineNumbers: boolean
+  highlightActiveLine: boolean
+  lineWrapping: boolean
+  spellCheck: boolean
+}
+
 export type EditorPort = {
   /** 宿主根节点（可挂 class / id=editor） */
   readonly host: HTMLElement
@@ -86,6 +95,9 @@ export type EditorPort = {
    * 大文档轻量模式：关闭行号/当前行高亮等装饰，降低滚动合成成本。
    */
   setLightChrome(enabled: boolean): void
+
+  /** 用户可配置的编辑器显示选项；大文档轻量模式仍可临时覆盖装饰。 */
+  setDisplayPreferences(preferences: EditorDisplayPreferences): void
 
   /** 是否可接收原生 DOM 事件代理（contextmenu 等挂在 host） */
   destroy(): void

@@ -9,10 +9,12 @@
  */
 
 import { isTauri } from '@tauri-apps/api/core'
+import type { EmbeddedDocumentImage } from '../../core/document'
 import {
   parseMarkdownTopLevelLines,
   renderMarkdown,
   renderMarkdownWithTopLevelLines,
+  sanitizeHtml,
 } from '../../lib/markdown'
 import {
   blockProgressToScrollTop,
@@ -28,7 +30,16 @@ import {
   setCodeCopyButtonState,
 } from '../../lib/code-highlight'
 import { readFileBytes, resolveRelativePath } from '../../services/fs'
+import {
+  clearLazyDocumentImages,
+  hydrateDocumentImagesLazily,
+} from '../../lib/lazy-document-images'
 import { isRelativeImageSource, imageMimeType } from './images'
+import {
+  canUseNativeEngine,
+  nativeDocxPreviewImage,
+  nativeXlsxPreviewImage,
+} from '../../lib/native-engine'
 
 /** 中等文档：简化装饰 + 编辑器轻 chrome；仍全量渲染 + 映射同步 */
 export const MEDIUM_DOC_CHARS = 8_000
@@ -55,6 +66,12 @@ export type PreviewDom = {
 
 export type PreviewDeps = {
   getCurrentFile: () => string | null
+  /** Office 源文件路径：Word 导入后 md 未绑定时，相对图片相对该路径解析 */
+  getImageBaseFile?: () => string | null
+  /** Word 源路径：解析 word-image-N 占位 */
+  getOfficeSourcePath?: () => string | null
+  /** anydoc 从 Document.assets 提取的轻量图片预览。 */
+  getEmbeddedDocumentImages?: () => EmbeddedDocumentImage[]
   enhancePreviewTable: (table: HTMLTableElement, tableIndex: number) => void
   /** 预览 DOM / 虚拟高度变化后通知布局层重测（仅实际渲染完成后调用） */
   onPreviewMetricsChanged?: () => void
@@ -75,6 +92,7 @@ export type PreviewController = {
   schedulePreviewRender: (value: string) => void
   flushScheduledPreview: () => void
   renderPreview: (value: string, options?: { immediate?: boolean }) => void
+  renderSourceHtml: (html: string) => void
   isLargeDocMode: () => boolean
   isVirtualMode: () => boolean
   getDocCharCount: () => number
@@ -109,6 +127,7 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   let previewRenderToken = 0
   let pendingPreviewValue: string | null = null
   let lastRenderedMarkdown: string | null = null
+  let lastRenderedSourceHtml: string | null = null
   let lastDocChars = 0
   /** 中等文档模式（轻量 CSS） */
   let mediumDocMode = false
@@ -126,8 +145,13 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   let lastRenderCostMs = 0
   /** 预览 DOM 被跳过时，下次可见需强制重绘 */
   let previewDomStale = false
+  /** 装饰懒加载：块进入视口才高亮/增强，避免高密度全量卡顿 */
+  let decorateObserver: IntersectionObserver | null = null
+  let currentDecorateLight = false
 
   function clearPreviewImageCache() {
+    clearLazyDocumentImages(dom.preview)
+    lastRenderedSourceHtml = null
     previewImageCache.forEach((url) => URL.revokeObjectURL(url))
     previewImageCache.clear()
     previewImageObjectUrls.forEach((url) => URL.revokeObjectURL(url))
@@ -178,7 +202,8 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   }
 
   function schedulePreviewRender(value: string) {
-    pendingPreviewValue = value
+    const text = typeof value === 'string' ? value : String(value ?? '')
+    pendingPreviewValue = text
     if (previewRenderTimer) clearTimeout(previewRenderTimer)
     previewRenderTimer = setTimeout(() => {
       previewRenderTimer = null
@@ -189,7 +214,7 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
         pendingPreviewValue = null
         if (next != null) renderPreview(next, { immediate: true })
       })
-    }, previewDebounceMs(value.length))
+    }, previewDebounceMs(text.length))
   }
 
   function flushScheduledPreview() {
@@ -209,40 +234,119 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   }
 
   async function resolvePreviewImages(token: number, root: ParentNode = dom.preview) {
-    const currentFile = deps.getCurrentFile()
-    if (!isTauri() || !currentFile) return
-    const images = [...root.querySelectorAll<HTMLImageElement>('img[src]')]
+    const baseFile = deps.getCurrentFile() || deps.getImageBaseFile?.() || null
+    const officePath = deps.getOfficeSourcePath?.() || deps.getImageBaseFile?.() || null
+    const anydocImages = new Map(
+      (deps.getEmbeddedDocumentImages?.() ?? []).map((item) => [item.index, item.dataUrl]),
+    )
+    if (!isTauri()) return
+    hydrateDocumentImagesLazily(
+      root,
+      dom.preview,
+      deps.getEmbeddedDocumentImages?.() ?? [],
+    )
+    const images = [...root.querySelectorAll<HTMLImageElement>('img[src], img[data-mf-rel]')]
     for (const image of images) {
       if (token !== previewRenderToken) return
-      const source = image.getAttribute('src') || ''
+      const source = (image.getAttribute('src') || image.dataset.mfRel || '').trim()
+      if (!source) continue
+      if (source.startsWith('blob:') || source.startsWith('data:')) continue
+      const anydocMatch = source.match(/^document-image-(\d+)$/)
+      if (anydocMatch) {
+        if (!anydocImages.has(Number(anydocMatch[1]))) {
+          image.removeAttribute('src')
+          image.classList.add('is-image-loading')
+        }
+        continue
+      }
+      const officePlaceholder = source.match(/^(word|excel)-image(?:-(\d+))?$/)
+      if (officePlaceholder) {
+        if (!canUseNativeEngine() || !officePath) continue
+        const kind = officePlaceholder[1]
+        const index = officePlaceholder[2] != null ? Number(officePlaceholder[2]) : 0
+        if (!Number.isFinite(index)) continue
+        try {
+          const cacheKey = `${kind}:${officePath}#${index}`
+          let url = previewImageCache.get(cacheKey)
+          if (!url) {
+            const preview = kind === 'excel'
+              ? await nativeXlsxPreviewImage(officePath, index)
+              : await nativeDocxPreviewImage(officePath, index)
+            if (token !== previewRenderToken) return
+            url = preview.dataUrl
+            previewImageCache.set(cacheKey, url)
+          }
+          if (token === previewRenderToken && url) {
+            image.loading = 'lazy'
+            image.decoding = 'async'
+            image.alt = image.alt || '图片'
+            // 先占位，加载完成后再取消 minHeight，减少高度突变
+            if (!image.style.minHeight) image.style.minHeight = '200px'
+            const clearMin = () => {
+              image.style.minHeight = ''
+            }
+            image.addEventListener('load', clearMin, { once: true })
+            image.src = url
+          }
+        } catch (err) {
+          console.warn('[preview] office-image resolve failed', { officePath, source, err })
+        }
+        continue
+      }
+      if (!baseFile) continue
       if (!isRelativeImageSource(source)) continue
       try {
-        const path = await resolveRelativePath(currentFile, decodeURIComponent(source))
+        let rel = source
+        try {
+          rel = decodeURIComponent(source)
+        } catch {
+          rel = source
+        }
+        const path = await resolveRelativePath(baseFile, rel)
         if (token !== previewRenderToken) return
         let url = previewImageCache.get(path)
         if (!url) {
           const bytes = await readFileBytes(path)
           if (token !== previewRenderToken) return
-          url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: imageMimeType(source) }))
+          // readFileBytes 已返回 Uint8Array（兼容 Response 原始字节）
+          const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayLike<number>)
+          const ab = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer
+          url = URL.createObjectURL(new Blob([ab], { type: imageMimeType(rel) }))
           previewImageCache.set(path, url)
         }
         if (token === previewRenderToken) {
+          image.loading = 'lazy'
+          image.decoding = 'async'
+          image.alt = image.alt || '图片'
+          if (!image.style.minHeight) image.style.minHeight = '200px'
+          image.addEventListener(
+            'load',
+            () => {
+              image.style.minHeight = ''
+            },
+            { once: true },
+          )
           image.src = url
           previewImageObjectUrls.add(url)
         }
-      } catch {
-        // keep original
+      } catch (err) {
+        // 解析失败时在控制台留下线索，界面保留破图
+        console.warn('[preview] resolve image failed', { baseFile, source, err })
       }
     }
   }
 
   function decorateFragment(root: HTMLElement, token: number, light: boolean) {
+    // 候选含 root 自身（顶层块可能是 pre/table）+ 后代，支持对单块调用（懒加载）
+    const pres: HTMLPreElement[] = []
+    if (root.tagName === 'PRE') pres.push(root as HTMLPreElement)
+    root.querySelectorAll<HTMLPreElement>('pre').forEach((p) => pres.push(p))
     // 中等/超大：只加复制按钮，代码保持纯文本，表格只读
-    root.querySelectorAll<HTMLPreElement>('pre').forEach((pre) => {
+    for (const pre of pres) {
       if (token !== previewRenderToken) return
-      if (pre.closest('.code-block')) return
+      if (pre.closest('.code-block')) continue
       const code = pre.querySelector<HTMLElement>('code')
-      if (!code) return
+      if (!code) continue
       const wrapper = document.createElement('div')
       const button = document.createElement('button')
       wrapper.className = 'code-block'
@@ -252,31 +356,66 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
       pre.before(wrapper)
       wrapper.append(pre, button)
       enhanceCodeBlock(code, { plainOnly: light })
-    })
+    }
+
+    const tables: HTMLTableElement[] = []
+    if (root.tagName === 'TABLE') tables.push(root as HTMLTableElement)
+    root.querySelectorAll<HTMLTableElement>('table').forEach((tb) => tables.push(tb))
 
     if (light) {
-      root.querySelectorAll<HTMLTableElement>('table').forEach((table) => {
-        if (table.closest('.preview-table-editor')) return
+      for (const table of tables) {
+        if (table.closest('.preview-table-editor')) continue
         const wrapper = document.createElement('div')
         wrapper.className = 'preview-table-editor is-readonly-table'
         table.before(wrapper)
         wrapper.append(table)
-      })
+      }
       return
     }
 
-    root.querySelectorAll<HTMLTableElement>('table').forEach((table, index) => {
-      if (table.closest('.preview-table-editor')) return
+    for (const table of tables) {
+      if (table.closest('.preview-table-editor')) continue
       const cells = table.querySelectorAll('th, td').length
       if (cells > 80 || table.rows.length > 30) {
         const wrapper = document.createElement('div')
         wrapper.className = 'preview-table-editor is-readonly-table'
         table.before(wrapper)
         wrapper.append(table)
-        return
+        continue
       }
-      deps.enhancePreviewTable(table, index)
-    })
+      // tableIndex 由 renderStatic 预打（全局序号），懒加载下编辑写回仍定位正确表格
+      const idx = Number(table.dataset.tableIndex)
+      deps.enhancePreviewTable(table, Number.isFinite(idx) ? idx : 0)
+    }
+  }
+
+  /** 装饰懒加载：观察顶层块，进入视口（含 buffer）才高亮/增强，高密度内容不再全量卡顿 */
+  function observeDecorate(token: number, light: boolean) {
+    currentDecorateLight = light
+    if (!decorateObserver) {
+      decorateObserver = new IntersectionObserver(
+        (entries) => {
+          const t = previewRenderToken
+          for (const entry of entries) {
+            const el = entry.target as HTMLElement
+            decorateObserver?.unobserve(el)
+            if (!entry.isIntersecting || el.dataset.decorated || t !== previewRenderToken) continue
+            el.dataset.decorated = '1'
+            decorateFragment(el, t, currentDecorateLight)
+            void resolvePreviewImages(t, el)
+            invalidateGeometry()
+          }
+        },
+        { root: dom.preview, rootMargin: '200px 0px' },
+      )
+    }
+    const children = dom.preview.children
+    for (let i = 0; i < children.length; i += 1) {
+      const el = children[i] as HTMLElement
+      if (el.dataset.blockIndex != null && !el.dataset.decorated) {
+        decorateObserver.observe(el)
+      }
+    }
   }
 
   /**
@@ -402,9 +541,23 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     return { start, end }
   }
 
-  /** 虚拟窗口 paint 后实测高度写回，减少估高漂移 */
-  function measureVirtualHeights(mid: HTMLElement, start: number, end: number) {
+  /** 虚拟窗口 paint 后实测高度写回；保持当前阅读锚点，避免滚动条飞走 */
+  function measureVirtualHeights(
+    mid: HTMLElement,
+    start: number,
+    end: number,
+    opts: { preserveScroll?: boolean } = {},
+  ) {
     if (!virtual) return false
+    const preserve = opts.preserveScroll !== false
+    const beforeTop = dom.preview.scrollTop
+    // 以视口中部附近的块作锚点
+    const anchorIdx = Math.max(
+      0,
+      Math.min(virtual.blocks.length - 1, findStartIndex(virtual.prefix, beforeTop + 8)),
+    )
+    const anchorOffsetInBlock = Math.max(0, beforeTop - (virtual.prefix[anchorIdx] ?? 0))
+
     let changed = false
     const children = [...mid.children] as HTMLElement[]
     for (let i = 0; i < children.length; i += 1) {
@@ -419,6 +572,13 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     if (changed) {
       virtual.prefix = buildPrefix(virtual.heights)
       virtual.totalHeight = virtual.prefix[virtual.prefix.length - 1]
+      if (preserve) {
+        const nextTop = Math.max(0, (virtual.prefix[anchorIdx] ?? 0) + anchorOffsetInBlock)
+        // 仅在偏差明显时纠正，避免细微抖动
+        if (Math.abs(dom.preview.scrollTop - nextTop) > 2) {
+          dom.preview.scrollTop = nextTop
+        }
+      }
     }
     return changed
   }
@@ -439,15 +599,33 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     const slice = virtual.blocks.slice(start, end)
     const host = document.createElement('div')
     host.innerHTML = renderMarkdown(slice.map((b) => b.text).join('\n\n'))
+    // 图片未加载前也占位，降低高度跳动
+    host.querySelectorAll('img').forEach((img) => {
+      img.loading = 'lazy'
+      img.decoding = 'async'
+      if (!img.style.minHeight) img.style.minHeight = '200px'
+    })
     mid.replaceChildren(...host.childNodes)
     decorateFragment(mid, token, true)
     tagBlockAnchors(mid, slice, start)
-    void resolvePreviewImages(token, mid)
+    void resolvePreviewImages(token, mid).then(() => {
+      // 图片异步到位后再测高并稳住滚动
+      if (!virtual || token !== previewRenderToken) return
+      requestAnimationFrame(() => {
+        if (!virtual || token !== previewRenderToken) return
+        const changed = measureVirtualHeights(mid, start, end, { preserveScroll: true })
+        if (changed) {
+          top.style.height = `${virtual.prefix[virtual.start]}px`
+          bottom.style.height = `${Math.max(0, virtual.totalHeight - virtual.prefix[virtual.end])}px`
+          notifyMetrics()
+        }
+      })
+    })
 
     // 下一帧测高，避免强制同步 layout 拖垮滚动帧
     requestAnimationFrame(() => {
       if (!virtual || token !== previewRenderToken) return
-      const changed = measureVirtualHeights(mid, start, end)
+      const changed = measureVirtualHeights(mid, start, end, { preserveScroll: true })
       if (changed) {
         top.style.height = `${virtual.prefix[virtual.start]}px`
         bottom.style.height = `${Math.max(0, virtual.totalHeight - virtual.prefix[virtual.end])}px`
@@ -459,16 +637,11 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   function onPreviewScroll() {
     if (!virtualMode || !virtual) return
     if (scrollRaf != null) return
-    const now = performance.now()
-    void now
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = null
       lastScrollRenderAt = performance.now()
       paintVirtualWindow(previewRenderToken)
     })
-    if (performance.now() - lastScrollRenderAt < SCROLL_RENDER_MIN_MS) {
-      // already scheduled via rAF
-    }
   }
 
   function ensureScrollBinding() {
@@ -499,42 +672,23 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
 
     dom.preview.innerHTML = html
     tagBlockAnchors(dom.preview, blocks, 0)
+    // 预打全局 table 序号：懒加载按块装饰时，编辑写回仍定位正确表格
+    dom.preview.querySelectorAll<HTMLTableElement>('table').forEach((t, i) => {
+      t.dataset.tableIndex = String(i)
+    })
 
-    const afterDecorate = () => {
+    // 装饰懒加载：只装饰进入视口的块（含 buffer），避免高密度全量 hljs/表格卡顿
+    observeDecorate(token, light)
+    // 相对路径本地图 → blob（Word 导入落盘图、md 旁图）
+    void resolvePreviewImages(token, dom.preview)
+
+    // 首次粗测几何；装饰会渐进改变块高，滚动同步时按 dirty 重测
+    requestAnimationFrame(() => {
       if (token !== previewRenderToken) return
       tagBlockAnchors(dom.preview, blocks, 0)
-      staticGeometryDirty = true
-      // 下一帧测几何，避免与 decorate 同步 layout 打架
-      requestAnimationFrame(() => {
-        if (token !== previewRenderToken) return
-        ensureStaticGeometry()
-        notifyMetrics()
-      })
-    }
-
-    if (light) {
-      const run = () => {
-        if (token !== previewRenderToken) return
-        decorateFragment(dom.preview, token, true)
-        void resolvePreviewImages(token)
-        afterDecorate()
-      }
-      if (typeof requestIdleCallback === 'function') {
-        requestIdleCallback(run, { timeout: 400 })
-      } else {
-        setTimeout(run, 0)
-      }
-      // 先粗测一版，同步立即可用
-      requestAnimationFrame(() => {
-        if (token !== previewRenderToken) return
-        ensureStaticGeometry()
-        notifyMetrics()
-      })
-      return
-    }
-    decorateFragment(dom.preview, token, false)
-    void resolvePreviewImages(token)
-    afterDecorate()
+      ensureStaticGeometry()
+      notifyMetrics()
+    })
   }
 
   function renderVirtual(token: number, value: string) {
@@ -572,17 +726,19 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
    * 避免源码视图或隐藏预览时仍整页渲染。
    */
   function updateMapOnly(value: string) {
+    const text = typeof value === 'string' ? value : String(value ?? '')
     // 取消未完成的可见渲染 token，避免隐藏期间异步装饰写回 DOM
     previewRenderToken += 1
-    lastRenderedMarkdown = value
-    lastDocChars = value.length
-    applyDocMode(value.length)
-    syncRawOutput(value)
+    lastRenderedSourceHtml = null
+    lastRenderedMarkdown = text
+    lastDocChars = text.length
+    applyDocMode(text.length)
+    syncRawOutput(text)
     previewDomStale = true
     staticGeometry = null
     staticGeometryDirty = true
-    const lines = parseMarkdownTopLevelLines(value)
-    blockMap = buildDocumentBlockMapFromLines(value, lines)
+    const lines = parseMarkdownTopLevelLines(text) || []
+    blockMap = buildDocumentBlockMapFromLines(text, lines)
     // 隐藏期间不维护虚拟窗口壳；切回可见时 renderVirtual 重建
     virtual = null
     shell = null
@@ -590,8 +746,9 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
   }
 
   function renderPreview(value: string, options: { immediate?: boolean } = {}) {
+    const text = typeof value === 'string' ? value : String(value ?? '')
     if (!options.immediate) {
-      schedulePreviewRender(value)
+      schedulePreviewRender(text)
       return
     }
     if (previewRenderTimer) {
@@ -605,33 +762,73 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     pendingPreviewValue = null
 
     const visible = previewVisible()
-    const sameContent = lastRenderedMarkdown === value
+    const sameContent = lastRenderedMarkdown === text
     if (sameContent && !previewDomStale && dom.preview.childNodes.length > 0) {
-      syncRawOutput(value)
+      syncRawOutput(text)
       return
     }
 
     // 预览不可见：只维护 map，等切回预览再补 DOM
     if (!visible) {
-      updateMapOnly(value)
+      updateMapOnly(text)
       return
     }
 
     const token = ++previewRenderToken
-    lastRenderedMarkdown = value
-    lastDocChars = value.length
-    applyDocMode(value.length)
-    syncRawOutput(value)
+    lastRenderedSourceHtml = null
+    lastRenderedMarkdown = text
+    lastDocChars = text.length
+    applyDocMode(text.length)
+    syncRawOutput(text)
     previewImageObjectUrls.clear()
     previewDomStale = false
 
     const t0 = performance.now()
-    if (value.length < VIRTUAL_DOC_CHARS) {
-      renderStatic(token, value, value.length >= MEDIUM_DOC_CHARS)
-    } else {
-      renderVirtual(token, value)
+    try {
+      if (text.length < VIRTUAL_DOC_CHARS) {
+        renderStatic(token, text, text.length >= MEDIUM_DOC_CHARS)
+      } else {
+        renderVirtual(token, text)
+      }
+    } catch (err) {
+      // 预览失败不应阻断打开/导入；保留空预览并可重试
+      console.error('[preview] render failed', err)
+      try {
+        dom.preview.replaceChildren()
+      } catch {
+        // ignore
+      }
     }
     lastRenderCostMs = performance.now() - t0
+  }
+
+  /** Office/anydoc 原文预览：直接复用结构化 HTML，保留图片在正文中的位置。 */
+  function renderSourceHtml(sourceHtml: string) {
+    if (lastRenderedSourceHtml === sourceHtml && dom.preview.childNodes.length > 0) {
+      hydrateDocumentImagesLazily(
+        dom.preview,
+        dom.preview,
+        deps.getEmbeddedDocumentImages?.() ?? [],
+      )
+      notifyMetrics()
+      return
+    }
+    previewRenderToken += 1
+    const token = previewRenderToken
+    lastRenderedSourceHtml = sourceHtml
+    lastRenderedMarkdown = null
+    pendingPreviewValue = null
+    virtual = null
+    shell = null
+    invalidateGeometry()
+    dom.preview.innerHTML = sanitizeHtml(sourceHtml)
+    // Office 预览只读：不给大量表格逐个挂载编辑器事件。
+    decorateFragment(dom.preview, token, true)
+    void resolvePreviewImages(token, dom.preview).then(() => {
+      if (token !== previewRenderToken) return
+      requestAnimationFrame(() => notifyMetrics())
+    })
+    notifyMetrics()
   }
 
   function previewScrollForViewport(viewport: DocumentViewport): PreviewScrollTarget {
@@ -692,6 +889,7 @@ export function createPreviewController(dom: PreviewDom, deps: PreviewDeps): Pre
     schedulePreviewRender,
     flushScheduledPreview,
     renderPreview,
+    renderSourceHtml,
     isLargeDocMode: () => false,
     isVirtualMode: () => virtualMode,
     getDocCharCount: () => lastDocChars,

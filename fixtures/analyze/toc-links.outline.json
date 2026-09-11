@@ -1,0 +1,7 @@
+[
+  { "level": 1, "text": "1 基本信息", "line": 2 },
+  { "level": 1, "text": "2 业务需求说明", "line": 4 },
+  { "level": 2, "text": "2.1 业务需求概述", "line": 6 },
+  { "level": 1, "text": "3 功能设计", "line": 8 },
+  { "level": 3, "text": "3.1.1 自定义表/结构", "line": 10 }
+]

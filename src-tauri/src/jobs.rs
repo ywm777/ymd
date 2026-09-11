@@ -69,13 +69,7 @@ pub fn emit_error(app: &AppHandle, job_id: String, message: String) {
 }
 
 /// 短任务阶段进度（同步 command 内调用）
-pub fn emit_phase(
-    app: &AppHandle,
-    job_id: &str,
-    phase: &str,
-    percent: f64,
-    message: &str,
-) {
+pub fn emit_phase(app: &AppHandle, job_id: &str, phase: &str, percent: f64, message: &str) {
     emit_progress(
         app,
         TaskProgress {

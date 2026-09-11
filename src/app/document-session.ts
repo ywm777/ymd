@@ -1,10 +1,32 @@
-/** 文档身份、源模式、会话恢复与标题栏 */
+/**
+ * 文档身份、源模式、会话恢复与标题栏。
+ *
+ * ## 状态迁移（与 `DocumentModel.mode` 对齐）
+ *
+ * | 从 | 事件 | 到 | 副作用要点 |
+ * |----|------|----|------------|
+ * | empty | 输入 / 打开 md / 恢复草稿 | markdown-editing | 预览/查找按可见性刷新；有路径则 mark baseline |
+ * | empty / markdown-editing | 导入 Office | office-source | 清 currentFile；关查找；展示原文 HTML |
+ * | office-source | 转 MD | markdown-editing | 清 source；保留 markdown 正文；可编辑 |
+ * | * | 关闭 | empty | 清源/路径/baseline；正文空；emit closed |
+ *
+ * 脏标记：`isDirty()` 委托 persistence（磁盘 baseline）；无路径时非空草稿为脏。
+ */
 
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { sanitizeHtml } from '../lib/markdown'
+import { hydrateDocumentImagesLazily } from '../lib/lazy-document-images'
 import { fileNameFromPath } from '../lib/path'
 import { readTextFile, getLaunchFile, errMsg } from '../services/fs'
+import { resolveRelativePath, readFileBytes } from '../lib/io'
+import { isRelativeImageSource, imageMimeType } from '../features/preview/images'
+import {
+  canUseNativeEngine,
+  nativeDocumentImagePreviews,
+  nativeDocxAllPreviewImages,
+  nativeXlsxPreviewImage,
+} from '../lib/native-engine'
 import {
   loadSessionMarkdown,
   readStoredSessionMeta,
@@ -14,10 +36,12 @@ import {
   normalizeDraftFileName,
   draftSaveFileName as buildDraftSaveFileName,
   sourceKindLabel,
+  type DocumentMode,
+  type EmbeddedDocumentImage,
   type SourceDocument,
   type SourceDocumentKind,
 } from '../core/document'
-import { importFileKind } from '../core/file-kinds'
+import { documentKindLabel, importFileKind } from '../core/file-kinds'
 import type { EditorPort } from '../features/editor/editor-port'
 
 export type DocumentSessionDom = {
@@ -30,10 +54,8 @@ export type DocumentSessionDom = {
   sourceTypeBadge: HTMLElement
   sourceView: HTMLElement
   sourceViewContent: HTMLElement
-  convertToMdBtn: HTMLButtonElement
   preview: HTMLElement
   rawOutput: HTMLElement
-  outputViewToggle: HTMLButtonElement
   findReplaceBar: HTMLElement
 }
 
@@ -44,21 +66,23 @@ export type DocumentSessionDeps = {
   schedulePersist: () => void
   markDiskSaveBaseline: (path: string | null, content?: string) => void
   cancelDiskSave: () => void
-  refreshOutline: () => void
-  scheduleOutlineRefresh: () => void
+  /** 磁盘/草稿脏标记；由 persistence 实现 */
+  isDirty?: () => boolean
   refreshFindMatches: (options?: { keepIndex?: boolean; preferOffset?: number }) => void
   scheduleFindRefresh: () => void
   closeFindReplace: () => void
-  isOutlineVisible: () => boolean
-  setOutlineVisible: (visible: boolean) => void
   setStatus: (msg: string) => void
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
-  importDroppedPath: (path: string) => Promise<void>
+  importDroppedPath: (path: string) => Promise<boolean>
+  /** 单实例再次打开文件前复用统一文档离开守卫。 */
+  confirmDocumentLeave?: (actionLabel: string) => Promise<boolean>
   /**
    * 系统「打开方式 / 双击文件」进入时应用文档优先布局
    * （收起文件树、退出阅读模式等；由 layout 实现）
    */
   applyExternalFileOpenLayout?: () => void
+  /** 导入 Office / 需要编辑时，强制主表面=源码 */
+  ensureEditorSurface?: () => void
   /** 文档正文变更（全量替换 / 编辑） */
   emitDocumentChanged?: (payload: { text: string; immediate?: boolean }) => void
   /** 关闭当前文档 */
@@ -83,27 +107,32 @@ export type DocumentSession = {
   renderOnly: (options?: { immediate?: boolean }) => void
   updateCount: () => void
   isSourceModeActive: () => boolean
+  /** empty | markdown-editing | office-source */
+  getMode: () => DocumentMode
+  /**
+   * 是否有未保存变更。优先 persistence 磁盘 baseline；
+   * 否则回退 DocumentModel（测试/无 persistence 场景）。
+   */
+  isDirty: () => boolean
   syncSourceModeUi: () => void
   clearSourceDocument: () => void
-  convertSourceToMarkdownEdit: () => void
   openOfficeSource: (options: {
     kind: SourceDocumentKind
     name: string
     path?: string | null
     html: string
     markdown: string
+    embeddedImages?: EmbeddedDocumentImage[]
+    embeddedImageCount?: number
     statusMessage?: string
     toastMessage?: string
   }) => void
-  setOutputView: (view: 'preview' | 'source') => void
   restoreSession: () => Promise<string | null>
-  initLaunchOrSession: () => Promise<void>
+  initLaunchOrSession: (options?: { restoreSession?: boolean }) => Promise<void>
   /** 外部再次请求打开文件（单实例二次启动） */
   openExternalFile: (path: string) => Promise<void>
   updateSourceDocumentPath: (path: string, name: string) => void
   setupTitleEditing: () => void
-  setupOutputView: () => void
-  setupConvertButton: () => void
 }
 
 export function createDocumentSession(
@@ -179,8 +208,22 @@ export function createDocumentSession(
       draftFileName = '新建文件'
       doc.draftFileName = draftFileName
       deps.markDiskSaveBaseline(null)
+      doc.markDiskBaseline(null)
       syncWindowDocumentTitle()
     }
+  }
+
+  function getMode(): DocumentMode {
+    // 与 DocumentModel.mode 同一规则，但 text 以编辑器为准（编辑中可能尚未写回 doc.text）
+    if (sourceDocument) return 'office-source'
+    const text = (dom.editor?.getValue?.() ?? markdown ?? '').trim()
+    if (currentFile || text.length > 0) return 'markdown-editing'
+    return 'empty'
+  }
+
+  function isDirty(): boolean {
+    if (deps.isDirty) return deps.isDirty()
+    return doc.isDirty(dom.editor?.getValue?.() ?? markdown)
   }
 
   function closeCurrentDocument(options: { status?: string } = {}) {
@@ -198,6 +241,7 @@ export function createDocumentSession(
     draftFileName = '新建文件'
     doc.draftFileName = draftFileName
     deps.markDiskSaveBaseline(null)
+    doc.markDiskBaseline(null)
     setMarkdown('')
     syncWindowDocumentTitle()
     deps.setStatus(options.status ?? '就绪')
@@ -307,29 +351,60 @@ export function createDocumentSession(
   }
 
   function setMarkdown(value: string) {
-    markdown = value
-    doc.text = value
+    // 防御：原生转换偶发缺字段时不要对 undefined 取 .length
+    const text = typeof value === 'string' ? value : String(value ?? '')
+    markdown = text
+    doc.text = text
     // 不进 history：打开/导入不是用户编辑
-    dom.editor.setValue(value, { scroll: 'top', select: 'start' })
-    deps.renderPreview(value, { immediate: true })
-    resetEditorPreviewToTop()
-    updateCount({ immediate: value.length < 20_000 })
-    if (currentFile) deps.markDiskSaveBaseline(currentFile, value)
-    deps.schedulePersist()
-    // 打开/导入：大纲仅在可见时刷新；查找仅在面板打开时刷新
-    deps.scheduleOutlineRefresh()
-    if (!dom.findReplaceBar.hidden) deps.refreshFindMatches({ keepIndex: false })
-    deps.emitDocumentChanged?.({ text: value, immediate: true })
+    try {
+      dom.editor.setValue(text, { scroll: 'top', select: 'start' })
+    } catch (err) {
+      console.error('[session] editor.setValue failed', err)
+    }
+    // 导入 Office 时预览面板常隐藏；预览失败不能阻断打开
+    try {
+      deps.renderPreview(text, { immediate: true })
+    } catch (err) {
+      console.error('[session] renderPreview failed', err)
+    }
+    try {
+      resetEditorPreviewToTop()
+      updateCount({ immediate: text.length < 20_000 })
+    } catch (err) {
+      console.error('[session] updateCount failed', err)
+    }
+    if (currentFile) {
+      try {
+        deps.markDiskSaveBaseline(currentFile, text)
+        doc.markDiskBaseline(currentFile, text)
+      } catch {
+        // ignore baseline errors on import
+      }
+    }
+    try {
+      deps.schedulePersist()
+    } catch {
+      // ignore
+    }
+    // 打开/导入：查找仅在面板打开时刷新
+    try {
+      if (!dom.findReplaceBar.hidden) deps.refreshFindMatches({ keepIndex: false })
+    } catch {
+      // ignore find refresh
+    }
+    try {
+      deps.emitDocumentChanged?.({ text, immediate: true })
+    } catch {
+      // ignore
+    }
   }
 
   function renderOnly(options: { immediate?: boolean } = {}) {
     markdown = dom.editor.getValue()
     doc.text = markdown
-    if (!dom.rawOutput.hidden) dom.rawOutput.textContent = markdown
     updateCount({ immediate: options.immediate })
     if (!currentFile && !sourceDocument?.path) syncWindowDocumentTitle()
     deps.schedulePersist()
-    deps.scheduleOutlineRefresh()
     if (!dom.findReplaceBar.hidden) deps.scheduleFindRefresh()
     if (options.immediate) deps.renderPreview(markdown, { immediate: true })
     else deps.schedulePreviewRender(markdown)
@@ -345,19 +420,27 @@ export function createDocumentSession(
     dom.editorPanel.classList.toggle('is-source-mode', inSource)
     dom.sourceTypeBadge.hidden = !inSource
     dom.sourceView.hidden = !inSource
-    dom.convertToMdBtn.hidden = !inSource
 
     if (sourceDocument) {
-      dom.sourceTypeBadge.textContent = sourceKindLabel(sourceDocument.kind)
+      const sourceLabel = sourceDocument.kind === 'document'
+        ? documentKindLabel(sourceDocument.name)
+        : sourceKindLabel(sourceDocument.kind)
+      const sourceViewKind = sourceDocument.kind === 'document' && sourceLabel === 'Excel'
+        ? 'xlsx'
+        : sourceDocument.kind
+      dom.sourceTypeBadge.textContent = sourceLabel
+      dom.sourceView.dataset.sourceKind = sourceViewKind
+      dom.sourceView.setAttribute('aria-label', `${sourceLabel} 原文预览`)
     } else {
       dom.sourceTypeBadge.textContent = ''
+      delete dom.sourceView.dataset.sourceKind
+      dom.sourceView.setAttribute('aria-label', '原始文档预览')
       dom.sourceViewContent.innerHTML = ''
     }
     deps.emitSourceModeChanged?.({ active: inSource })
 
     if (inSource) {
       if (!dom.findReplaceBar.hidden) deps.closeFindReplace()
-      if (deps.isOutlineVisible()) deps.setOutlineVisible(false)
     }
 
     updateCount()
@@ -370,26 +453,14 @@ export function createDocumentSession(
     syncWindowDocumentTitle()
   }
 
-  function convertSourceToMarkdownEdit() {
-    if (!sourceDocument) {
-      deps.showToast('当前没有可转换的文档', 'info')
-      return
-    }
-    const label = sourceKindLabel(sourceDocument.kind)
-    clearSourceDocument()
-    resetEditorPreviewToTop()
-    dom.editor.focus({ preventScroll: true })
-    resetEditorPreviewToTop()
-    deps.setStatus('已转为 Markdown，可继续编辑')
-    deps.showToast(`已从 ${label} 转为 Markdown`, 'success')
-  }
-
   function openOfficeSource(options: {
     kind: SourceDocumentKind
     name: string
     path?: string | null
     html: string
     markdown: string
+    embeddedImages?: EmbeddedDocumentImage[]
+    embeddedImageCount?: number
     statusMessage?: string
     toastMessage?: string
   }) {
@@ -398,51 +469,204 @@ export function createDocumentSession(
       name: options.name,
       path: options.path ?? null,
       html: options.html,
+      embeddedImages: options.embeddedImages ?? [],
+      embeddedImageCount: options.embeddedImageCount ?? options.embeddedImages?.length ?? 0,
     }
+    const openedSource = sourceDocument
     doc.sourceDocument = sourceDocument
-    const baseName = options.name.replace(/\.(docx|xlsx)$/i, '') || '新建文件'
+    const baseName = options.name.replace(/\.[^.]+$/i, '') || '新建文件'
     setDraftFileName(baseName)
     if (currentFile !== null) deps.clearPreviewImageCache()
     currentFile = null
     doc.currentFile = null
     syncWindowDocumentTitle()
-    setMarkdown(options.markdown)
-    dom.sourceViewContent.innerHTML = sanitizeHtml(options.html)
+    const mdText = typeof options.markdown === 'string' ? options.markdown : ''
+    const sourceHtml = typeof options.html === 'string' ? options.html : ''
+    const sourcePath = options.path ?? null
+    // 大文档：先切源码态，正文/预览延后一帧，避免和转换结果一起堵死 UI
+    requestAnimationFrame(() => {
+      setMarkdown(mdText)
+      try {
+        // 源预览 HTML 过大时只挂摘要，避免 innerHTML 卡死
+        if (sourceHtml.length > 1_500_000) {
+          const imgCount = (sourceHtml.match(/<img\b/gi) || []).length
+          dom.sourceViewContent.innerHTML = sanitizeHtml(
+            `<p class="source-empty">原文较大（约 ${Math.round(sourceHtml.length / 1024)} KB，含 ${imgCount} 张图）。请用「预览」查看，或关闭后按需再开。</p>${sourceHtml.slice(0, 400_000)}`,
+          )
+        } else {
+          dom.sourceViewContent.innerHTML = sourceHtml
+            ? sanitizeHtml(sourceHtml)
+            : '<p class="source-empty">（无原文 HTML）</p>'
+        }
+      } catch {
+        dom.sourceViewContent.innerHTML =
+          '<p class="source-empty">原文预览渲染失败（文档过大或含不支持内容）。可切换到 Markdown 预览。</p>'
+      }
+      void resolveSourceViewImages(sourcePath)
+      if (
+        openedSource.kind === 'document'
+        && openedSource.path
+        && (openedSource.embeddedImageCount ?? 0) > (openedSource.embeddedImages?.length ?? 0)
+      ) {
+        void loadAnydocImagesInBackground(openedSource)
+      }
+      dom.sourceView.scrollTop = 0
+    })
     // 原文视图滚动容器是 .source-view，导入后也应回到顶部
     dom.sourceView.scrollTop = 0
     syncSourceModeUi()
+    // 导入 Office 后强制源码表面，显示 Word/Excel 原文 HTML（可滚动）
+    deps.ensureEditorSurface?.()
+    requestAnimationFrame(() => {
+      dom.sourceView.scrollTop = 0
+    })
     resetEditorPreviewToTop()
     if (options.statusMessage) deps.setStatus(options.statusMessage)
     if (options.toastMessage) deps.showToast(options.toastMessage, 'success')
   }
 
-  function setOutputView(view: 'preview' | 'source') {
-    const showPreview = view === 'preview'
-    dom.preview.hidden = !showPreview
-    dom.rawOutput.hidden = showPreview
-    // 切到原文时再同步内容，避免预览模式下双份大文本
-    if (!showPreview) {
-      dom.rawOutput.textContent = dom.editor.getValue()
-    } else {
-      if (dom.rawOutput.textContent && dom.rawOutput.textContent.length > 20_000) {
-        // 回到预览后释放大文本节点，降低内存与滚动压力
-        dom.rawOutput.textContent = ''
-      }
-      // 源码视图期间可能只更新了 block map；切回预览时强制补 DOM
-      // （previewDomStale 时 renderPreview 会整页/虚拟重建）
-      deps.renderPreview(dom.editor.getValue(), { immediate: true })
+  function hydrateAnydocImages(root: ParentNode, images: EmbeddedDocumentImage[]) {
+    const scrollRoot = root === dom.sourceViewContent ? dom.sourceView : dom.preview
+    hydrateDocumentImagesLazily(root, scrollRoot, images)
+  }
+
+  async function loadAnydocImagesInBackground(openedSource: SourceDocument) {
+    if (!openedSource.path) return
+    try {
+      const images = await nativeDocumentImagePreviews(openedSource.path)
+      if (sourceDocument !== openedSource) return
+      openedSource.embeddedImages = images
+      doc.sourceDocument = openedSource
+      hydrateAnydocImages(dom.sourceViewContent, images)
+      hydrateAnydocImages(dom.preview, images)
+      deps.setStatus(`已加载 ${images.length} 张图片`)
+    } catch (error) {
+      if (sourceDocument !== openedSource) return
+      console.warn('[source-view] anydoc background image load failed', error)
+      deps.setStatus(`正文已打开，图片后台加载失败：${error instanceof Error ? error.message : String(error)}`)
     }
-    dom.outputViewToggle.dataset.view = view
-    dom.outputViewToggle.setAttribute('aria-pressed', String(!showPreview))
-    dom.outputViewToggle.setAttribute(
-      'aria-label',
-      showPreview
-        ? '输出视图切换器：当前为预览，点击切换至原文'
-        : '输出视图切换器：当前为原文，点击切换至预览',
+  }
+
+  /** Word 原文预览：相对路径 img → 本地 blob（分批，避免一次读几百张图卡死） */
+  async function resolveSourceViewImages(baseFile: string | null) {
+    if (!isTauri()) return
+    const imgs = [
+      ...dom.sourceViewContent.querySelectorAll<HTMLImageElement>('img[src], img[data-mf-rel]'),
+    ]
+    if (!imgs.length) return
+
+    // 先按类型分流：word-image 走批量取图（一次读盘+并行压缩，比逐张快一个数量级），
+    // excel-image / 相对路径仍逐张处理。
+    const wordPlaceholders: { image: HTMLImageElement; index: number }[] = []
+    const others: HTMLImageElement[] = []
+    hydrateDocumentImagesLazily(
+      dom.sourceViewContent,
+      dom.sourceView,
+      sourceDocument?.embeddedImages ?? [],
     )
-    dom.outputViewToggle.title = showPreview ? '切换至原文' : '切换至预览'
-    const copyButton = document.querySelector<HTMLButtonElement>('[data-quick-action="copy-preview"]')
-    if (copyButton) copyButton.title = showPreview ? '复制当前预览的纯文本内容' : '复制转换后的 Markdown 原文'
+    for (const image of imgs) {
+      const source = (image.getAttribute('src') || image.dataset.mfRel || '').trim()
+      if (!source || source.startsWith('data:') || source.startsWith('blob:')) continue
+      if (source.startsWith('http:') || source.startsWith('https:')) continue
+      const anydocMatch = source.match(/^document-image-(\d+)$/)
+      if (anydocMatch) {
+        // anydoc 图片由可视区观察器按需解码，避免数百张图同时卡住 UI。
+        continue
+      }
+      const wordMatch = source.match(/^word-image(?:-(\d+))?$/)
+      if (wordMatch) {
+        const index = wordMatch[1] != null ? Number(wordMatch[1]) : 0
+        if (Number.isFinite(index)) wordPlaceholders.push({ image, index })
+        continue
+      }
+      others.push(image)
+    }
+
+    let officeOk = 0
+    let officeFirstErr = ''
+    const officeTotal = wordPlaceholders.length
+
+    // Word 批量取图：一次调用拿全部，按下标分配 src
+    if (wordPlaceholders.length && canUseNativeEngine() && baseFile) {
+      try {
+        const all = await nativeDocxAllPreviewImages(baseFile)
+        const byIndex = new Map(all.map((p) => [p.index, p.dataUrl]))
+        for (const { image, index } of wordPlaceholders) {
+          const url = byIndex.get(index)
+          if (url) {
+            image.loading = 'lazy'
+            image.decoding = 'async'
+            image.src = url
+            officeOk += 1
+          }
+        }
+      } catch (err) {
+        officeFirstErr = err instanceof Error ? err.message : String(err)
+        console.warn('[source-view] batch word-image resolve failed', { baseFile, err })
+      }
+    }
+
+    // Excel（量通常小）+ 相对路径图：逐张
+    const yieldToUi = () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve())
+      })
+    let i = 0
+    for (const image of others) {
+      const source = (image.getAttribute('src') || image.dataset.mfRel || '').trim()
+      const excelMatch = source.match(/^excel-image(?:-(\d+))?$/)
+      if (excelMatch) {
+        const index = excelMatch[1] != null ? Number(excelMatch[1]) : 0
+        if (!baseFile || !canUseNativeEngine() || !Number.isFinite(index)) continue
+        try {
+          const preview = await nativeXlsxPreviewImage(baseFile, index)
+          image.loading = 'lazy'
+          image.decoding = 'async'
+          image.src = preview.dataUrl
+        } catch (err) {
+          officeFirstErr ||= `${source} → ${err instanceof Error ? err.message : String(err)}`
+          console.warn('[source-view] excel-image resolve failed', { baseFile, source, err })
+        }
+        i += 1
+        if (i % 3 === 0) await yieldToUi()
+        continue
+      }
+      if (!baseFile) continue
+      if (!isRelativeImageSource(source)) continue
+      try {
+        let rel = source
+        try {
+          rel = decodeURIComponent(source)
+        } catch {
+          rel = source
+        }
+        const abs = await resolveRelativePath(baseFile, rel)
+        const bytes = await readFileBytes(abs)
+        const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayLike<number>)
+        const ab = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer
+        const url = URL.createObjectURL(
+          new Blob([ab], { type: imageMimeType(rel) }),
+        )
+        image.loading = 'lazy'
+        image.decoding = 'async'
+        image.src = url
+      } catch (err) {
+        console.warn('[source-view] resolve image failed', { baseFile, source, err })
+      }
+      i += 1
+      if (i % 6 === 0) await yieldToUi()
+    }
+
+    // 诊断上报
+    if (officeTotal > 0) {
+      if (officeOk > 0 && !officeFirstErr) {
+        deps.setStatus(`已加载 ${officeOk} 张图片`)
+      } else if (officeOk === 0) {
+        deps.setStatus(`图片加载失败（0/${officeTotal}）：${officeFirstErr || '未知原因'}`)
+      } else {
+        deps.setStatus(`图片部分加载（${officeOk}/${officeTotal}）：${officeFirstErr}`)
+      }
+    }
   }
 
   async function restoreSession(): Promise<string | null> {
@@ -491,9 +715,6 @@ export function createDocumentSession(
   function finishExternalFileOpen() {
     deps.applyExternalFileOpenLayout?.()
     deps.closeFindReplace()
-    if (deps.isOutlineVisible()) {
-      // 大纲偏好保留；不因关联打开强行关掉
-    }
     resetEditorPreviewToTop()
     // 双 rAF 后再 focus，避免与 setValue scroll top 抢滚动
     requestAnimationFrame(() => {
@@ -508,11 +729,14 @@ export function createDocumentSession(
   /** 打开外部传入路径（启动参数 / 单实例二次打开） */
   async function openExternalFile(path: string) {
     const kind = importFileKind(path)
-    if (kind === 'docx' || kind === 'xlsx') {
-      await deps.importDroppedPath(path)
+    if (kind && kind !== 'markdown') {
+      const imported = await deps.importDroppedPath(path)
+      if (!imported) return
       finishExternalFileOpen()
       return
     }
+    if (!kind) throw new Error('暂不支持此文档格式')
+    if (deps.confirmDocumentLeave && !(await deps.confirmDocumentLeave('打开另一份文档'))) return
     const text = await readTextFile(path)
     clearSourceDocument()
     setCurrentFile(path)
@@ -521,7 +745,7 @@ export function createDocumentSession(
     deps.setStatus(`已打开 ${currentFile}`)
   }
 
-  async function initLaunchOrSession() {
+  async function initLaunchOrSession(options: { restoreSession?: boolean } = {}) {
     try {
       const launchFile = await getLaunchFile()
       if (launchFile) {
@@ -530,6 +754,13 @@ export function createDocumentSession(
       }
     } catch (err) {
       deps.setStatus(`打开传入文件失败：${errMsg(err)}`)
+    }
+    if (options.restoreSession === false) {
+      clearSourceDocument()
+      setCurrentFile(null)
+      setMarkdown('')
+      deps.setStatus('已新建空白文档')
+      return
     }
     // 冷启动（点图标）：恢复会话/草稿，保留文件树与工程偏好
     const restored = await restoreSession()
@@ -581,15 +812,6 @@ export function createDocumentSession(
     dom.windowDocumentTitleInput.addEventListener('blur', () => finishDraftFileNameEdit(true))
   }
 
-  function setupOutputView() {
-    dom.outputViewToggle.addEventListener('click', () => setOutputView(dom.rawOutput.hidden ? 'source' : 'preview'))
-    setOutputView('preview')
-  }
-
-  function setupConvertButton() {
-    dom.convertToMdBtn.addEventListener('click', () => convertSourceToMarkdownEdit())
-  }
-
   return {
     doc,
     getMarkdown: () => markdown,
@@ -609,17 +831,15 @@ export function createDocumentSession(
     renderOnly,
     updateCount,
     isSourceModeActive,
+    getMode,
+    isDirty,
     syncSourceModeUi,
     clearSourceDocument,
-    convertSourceToMarkdownEdit,
     openOfficeSource,
-    setOutputView,
     restoreSession,
     initLaunchOrSession,
     openExternalFile,
     updateSourceDocumentPath,
     setupTitleEditing,
-    setupOutputView,
-    setupConvertButton,
   }
 }

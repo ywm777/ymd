@@ -34,6 +34,10 @@ export type FindDeps = {
   isSourceModeActive: () => boolean
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
   applyEdit: (next: string, start: number, end: number) => void
+  /**
+   * 单区预览时查找条随 editor-panel 隐藏：打开查找前先露出编辑表面。
+   */
+  ensureEditorSurfaceForFind?: () => void
 }
 
 export type FindController = {
@@ -254,6 +258,8 @@ export function createFindController(dom: FindDom, deps: FindDeps): FindControll
       deps.showToast('当前为 Word/Excel 原文展示，查找仅适用于 Markdown', 'info')
       return
     }
+    // 单区预览时 editor-panel 隐藏，查找条不可见：先切回源码表面
+    deps.ensureEditorSurfaceForFind?.()
     const selected = editor.getSelectedText()
     if (selected && !selected.includes('\n') && selected.length < 200) {
       dom.findInput.value = selected

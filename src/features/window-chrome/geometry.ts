@@ -59,11 +59,23 @@ async function applyMinSize(
   }
 }
 
+/**
+ * 落盘前始终按当前工作区 clamp，避免把屏外坐标（如 x=-912）写回
+ * localStorage / 磁盘，导致下次冷启动再次跑飞。
+ */
 async function persistGeometryToDisk(geometry: WindowGeometry) {
-  saveWindowGeometry(geometry)
+  let next = geometry
+  try {
+    const work = await readWorkArea()
+    const adaptive = computeAdaptiveSize(work)
+    next = clampGeometryToWorkArea(geometry, work, adaptive.minWidth, adaptive.minHeight)
+  } catch {
+    // 读屏失败时仍保存原始值，总比丢记忆强
+  }
+  saveWindowGeometry(next)
   if (!isTauri()) return
   try {
-    await invoke('save_window_geometry', { geometry })
+    await invoke('save_window_geometry', { geometry: next })
   } catch (err) {
     console.warn('[MarkFlow] save_window_geometry failed', err)
   }

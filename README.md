@@ -6,9 +6,9 @@
 
 本地优先的 Markdown 文档转换与编辑工作台
 
-Markdown、Word、Excel、HTML 的转换、编辑和预览都在一个桌面应用中完成。
+Markdown、Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB、CSV 和 HTML 的转换、编辑与预览都在一个桌面应用中完成。
 
-[![Version](https://img.shields.io/badge/version-1.0.0-1f7a8c.svg)](https://github.com/ywm777/Markflow/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.0-1f7a8c.svg)](https://github.com/ywm777/Markflow/releases/latest)
 ![Tauri](https://img.shields.io/badge/desktop-Tauri%20v2-24c8db.svg)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-3a6ea5.svg)
 [![License](https://img.shields.io/badge/license-MIT-4c956c.svg)](LICENSE)
@@ -21,9 +21,9 @@ Markdown、Word、Excel、HTML 的转换、编辑和预览都在一个桌面应�
 
 ## 项目简介
 
-MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工具。它提供 Markdown 源码编辑与实时预览，支持将 Word、Excel 导入为 Markdown，并将 Markdown 导出为 Word 或独立 HTML。
+MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工具。它提供 Markdown 源码编辑与实时预览，并通过 anydoc 在本地导入 Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 和 CSV；Markdown 仍可导出为 Word 或独立 HTML。
 
-当前源码版本为 `1.0.0`。文档转换、预览和外观设置均在本机运行，文件不会上传到服务端。
+当前源码版本为 `1.1.0`。文档转换、预览和外观设置均在本机运行，文件不会上传到服务端。
 
 ## 核心功能
 
@@ -64,8 +64,7 @@ MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工�
 
 | 转换方向 | 说明 |
 | --- | --- |
-| Word -> Markdown | 保留标题、列表、表格、合并单元格、图片标记等结构。 |
-| Excel -> Markdown | 将每个工作表转换为 Markdown 表格。 |
+| Word/Excel/PPT/PDF/ODF/RTF/EPUB/CSV -> Markdown | 默认通过 anydoc 在本地提取可读内容、标题、列表、表格、公式和注释等结构。Word/Excel 原有解析器保留为显式兼容入口。 |
 | Markdown -> Word | 生成真实 `.docx`，支持标题、列表、表格、代码块、链接和嵌套文本格式。 |
 | Markdown -> HTML | 导出带基础排版的独立 HTML 文档。 |
 
@@ -108,7 +107,7 @@ Windows 10/11 通常已内置 WebView2。少数旧系统如缺少该运行时，
 ## 使用方式
 
 1. 在左侧输入或粘贴 Markdown，右侧即时查看渲染结果。
-2. 需要转换文件时，使用顶部“打开 MD”“Word 转 MD”或“Excel 转 MD”。
+2. 需要转换文件时，可直接拖入文件，或使用顶部“转换 -> 导入文档”。
 3. 使用“保存 MD”“MD 转 Word”“导出 HTML”保存所需格式。
 4. 使用编辑区右上方的显示切换按钮隐藏或展开编辑区。
 5. 使用右上角“设置 -> 外观设置”调整背景与玻璃面板效果。
@@ -166,7 +165,7 @@ npm run tauri -- build --bundles nsis
 Windows NSIS 安装程序输出至：
 
 ```text
-src-tauri/target/release/bundle/nsis/MarkFlow_1.0.0_x64-setup.exe
+src-tauri/target/release/bundle/nsis/MarkFlow_1.1.0_x64-setup.exe
 ```
 
 ## 项目结构
@@ -191,7 +190,7 @@ src-tauri/target/release/bundle/nsis/MarkFlow_1.0.0_x64-setup.exe
 │  │  ├─ workspace.ts         本地项目列表
 │  │  ├─ session.ts           会话 meta + IndexedDB 草稿
 │  │  ├─ layout.ts            分栏 / 文件树 / 大纲偏好
-│  │  └─ file-kinds.ts        md / docx / xlsx / 图片判定
+│  │  └─ file-kinds.ts        Markdown / anydoc 文档 / 图片判定
 │  ├─ services/               副作用边界
 │  │  ├─ status.ts            状态栏 / busy / toast / 对话框
 │  │  ├─ persistence.ts       会话防抖 + 磁盘 autosave
@@ -234,6 +233,7 @@ src-tauri/target/release/bundle/nsis/MarkFlow_1.0.0_x64-setup.exe
 ## 技术栈
 
 - 桌面外壳：[Tauri v2](https://tauri.app/) 和 Rust。
+- 通用文档导入：[anydoc](https://github.com/firecrawl/anydoc)（MIT）。
 - 前端：原生 TypeScript 与 [Vite](https://vitejs.dev/)。
 - Word 导入：[mammoth](https://github.com/mwilliamson/mammoth)。
 - Excel 导入：[SheetJS](https://sheetjs.com/)。

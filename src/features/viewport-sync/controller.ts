@@ -54,8 +54,9 @@ export function createViewportSyncController(
   let editorRange = 0
   let previewRange = 0
 
+  /** 固定单区：源码与预览不同时可见，不做双向滚动同步 */
   function isReadingMode() {
-    return dom.workspace.classList.contains('editor-hidden')
+    return true
   }
 
   function now() {

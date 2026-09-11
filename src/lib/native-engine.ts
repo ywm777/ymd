@@ -6,14 +6,18 @@
 
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import type { EmbeddedDocumentImage } from '../core/document'
 
 export type OfficeConvertResult = {
   html: string
   markdown: string
   warnings?: string[]
+  embeddedImages?: EmbeddedDocumentImage[]
+  embeddedImageCount?: number
 }
 
 export type EngineInfo = {
+  convertAnyDocument: boolean
   convertXlsx: boolean
   convertDocx: boolean
   convertMarkdownHtml: boolean
@@ -115,17 +119,83 @@ export async function nativeXlsxToMarkdown(options: {
   return invoke<OfficeConvertResult>('xlsx_to_markdown', { path, bytes })
 }
 
-/** Word → 源 HTML + Markdown。path 优先；失败直接抛错。 */
+/**
+ * anydoc 通用文档导入。桌面路径优先；无路径的 File 拖放需要同时给出
+ * 扩展名作为 format（CSV 等文本容器无法仅凭字节识别）。
+ */
+export async function nativeDocumentToMarkdown(options: {
+  path?: string | null
+  bytes?: Uint8Array | ArrayBuffer | null
+  format?: string | null
+}): Promise<OfficeConvertResult> {
+  if (!canUseNativeEngine()) throw new Error('该文档格式仅桌面版支持')
+  const path = options.path?.trim() || undefined
+  const bytes = path
+    ? undefined
+    : toBytesArg(options.bytes, '请选择文档或提供文件路径')
+  return invoke<OfficeConvertResult>('document_to_markdown', {
+    path,
+    bytes,
+    format: options.format?.trim().replace(/^\./, '') || undefined,
+  })
+}
+
+/** anydoc 图片预览后台批量加载；与初始文本转换解耦。 */
+export async function nativeDocumentImagePreviews(path: string): Promise<EmbeddedDocumentImage[]> {
+  if (!canUseNativeEngine()) throw new Error('非桌面环境')
+  const normalized = path.trim()
+  if (!normalized) throw new Error('缺少文档路径')
+  return invoke<EmbeddedDocumentImage[]>('document_image_previews', { path: normalized })
+}
+
+/** Word → 源 HTML + Markdown。path 优先；失败直接抛错。
+ *  图片默认以压缩 base64 写入 Markdown 便于预览。
+ *  `saveImages`：是否额外落盘原图到「文档名_images」（默认 false）。
+ */
 export async function nativeDocxToSourceAndMarkdown(options: {
   path?: string | null
   bytes?: Uint8Array | ArrayBuffer | null
+  saveImages?: boolean
 }): Promise<OfficeConvertResult> {
   if (!canUseNativeEngine()) throw new Error('非桌面环境')
   const path = options.path?.trim() || undefined
   const bytes = path
     ? undefined
     : toBytesArg(options.bytes, '请选择 Word 文件或提供文件路径')
-  return invoke<OfficeConvertResult>('docx_to_source_and_markdown', { path, bytes })
+  return invoke<OfficeConvertResult>('docx_to_source_and_markdown', {
+    path,
+    bytes,
+    saveImages: options.saveImages ?? false,
+  })
+}
+
+/** 按序号取 Word 内嵌图的压缩预览 data URL（打开后再按需调用） */
+export async function nativeDocxPreviewImage(
+  path: string,
+  index: number,
+): Promise<{ index: number; dataUrl: string }> {
+  if (!canUseNativeEngine()) throw new Error('非桌面环境')
+  return invoke('docx_preview_image', { path, index })
+}
+
+/**
+ * 一次性取 Word 内**所有**图片预览（按出现顺序，index 与 word-image-N 编号一一对应）。
+ * 只读一次 docx + 并行压缩，比逐张调用 nativeDocxPreviewImage 快得多（后者每次重读 docx）。
+ */
+export async function nativeDocxAllPreviewImages(
+  path: string,
+): Promise<Array<{ index: number; dataUrl: string }>> {
+  if (!canUseNativeEngine()) throw new Error('非桌面环境')
+  return invoke('docx_all_preview_images', { path })
+}
+
+/** 按序号取 Excel 内嵌图的压缩预览 data URL */
+export async function nativeXlsxPreviewImage(
+  path: string,
+  index: number,
+): Promise<{ index: number; dataUrl: string }> {
+  if (!canUseNativeEngine()) throw new Error('非桌面环境')
+  return invoke('xlsx_preview_image', { path, index })
 }
 
 /** Markdown → 完整 HTML 文档 */
@@ -137,22 +207,31 @@ export async function nativeMarkdownToHtmlDocument(
   return invoke<string>('markdown_to_html_document', { markdown, title })
 }
 
-/** Markdown → DOCX 写盘（path 优先，避免大数组 IPC） */
+/** Markdown → DOCX 写盘（path 优先，避免大数组 IPC）。
+ *  `sourcePath`：当前 md 路径，用于解析相对图片；可空。
+ */
 export async function nativeMarkdownToDocx(
   markdown: string,
   outPath: string,
+  sourcePath?: string | null,
 ): Promise<void> {
   if (!canUseNativeEngine()) throw new Error('非桌面环境')
-  await invoke('markdown_to_docx', { markdown, outPath })
+  await invoke('markdown_to_docx', {
+    markdown,
+    outPath,
+    sourcePath: sourcePath || null,
+  })
 }
 
 /** Markdown → DOCX bytes（小文档 / 无写盘权限时） */
 export async function nativeMarkdownToDocxBytes(
   markdown: string,
+  sourcePath?: string | null,
 ): Promise<Uint8Array> {
   if (!canUseNativeEngine()) throw new Error('非桌面环境')
   const raw = await invoke<number[] | Uint8Array>('markdown_to_docx_bytes_cmd', {
     markdown,
+    sourcePath: sourcePath || null,
   })
   return raw instanceof Uint8Array ? raw : new Uint8Array(raw)
 }

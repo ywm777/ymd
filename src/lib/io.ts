@@ -23,8 +23,8 @@ export async function pickOpenFile(filters: FileFilter[], mode: 'text' | 'bytes'
     const text = await invoke<string>('read_text_file', { path: filePath })
     return { filePath, text }
   }
-  const bytes = await invoke<number[]>('read_file_bytes', { path: filePath })
-  const buffer = new Uint8Array(bytes).buffer
+  const bytes = await readFileBytes(filePath)
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
   return { filePath, buffer }
 }
 
@@ -57,14 +57,31 @@ export function readTextFile(path: string): Promise<string> {
   return invoke<string>('read_text_file', { path })
 }
 
-/** 按路径读取二进制文件，用于本地图片预览。 */
-export function readFileBytes(path: string): Promise<number[]> {
-  return invoke<number[]>('read_file_bytes', { path })
+/**
+ * 按路径读取二进制文件（本地图片预览 / Office 导入）。
+ * Rust 返回 tauri::ipc::Response 原始字节，前端可能是 ArrayBuffer / Uint8Array / number[]。
+ */
+export async function readFileBytes(path: string): Promise<Uint8Array> {
+  const raw = await invoke<ArrayBuffer | Uint8Array | number[] | { data?: number[] }>('read_file_bytes', {
+    path,
+  })
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw)
+  if (raw instanceof Uint8Array) return raw
+  if (Array.isArray(raw)) return new Uint8Array(raw)
+  if (raw && typeof raw === 'object' && Array.isArray((raw as { data?: number[] }).data)) {
+    return new Uint8Array((raw as { data: number[] }).data)
+  }
+  throw new Error(`读取二进制失败：未知返回类型（${typeof raw}）`)
 }
 
 /** 把二进制写入指定路径（用于导出 docx） */
 export async function writeBytesFile(path: string, bytes: Uint8Array): Promise<void> {
   await invoke('write_file_bytes', { path, bytes: Array.from(bytes) })
+}
+
+/** 递归创建目录（含父级）。保存 .md 时建 images 子目录用。 */
+export async function ensureDir(path: string): Promise<void> {
+  await invoke('ensure_dir', { path })
 }
 
 /** 取文件所在目录，用于 docx 图片资源等 */
@@ -88,6 +105,11 @@ export function getLaunchFile(): Promise<string | null> {
 /** 注册到 .md 的「打开方式」列表（HKCU，无需管理员） */
 export function registerMdHandler(): Promise<string> {
   return invoke<string>('register_md_handler')
+}
+
+/** 当前程序是否已注册为 Markdown 打开方式。 */
+export function mdHandlerStatus(): Promise<boolean> {
+  return invoke<boolean>('md_handler_status')
 }
 
 /** 打开系统「默认应用」设置页 */

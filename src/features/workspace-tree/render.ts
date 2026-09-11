@@ -171,7 +171,7 @@ export function createTreeRenderer(options: {
         ? (expandedTreeDirectories.has(entry.path) ? '▾' : '▸')
         : isImagePath(entry.path)
           ? '▧'
-          : kind === 'docx' || kind === 'xlsx'
+          : kind === 'docx' || kind === 'xlsx' || kind === 'document'
             ? '▦'
             : '·'
       const label = document.createElement('span')

@@ -1,0 +1,362 @@
+/*
+ * Main editor shell
+ *
+ * The document material is the visual source of truth. Titlebar, command bar,
+ * project rail and statusbar use neighbouring tones instead of unrelated white
+ * panels, so the desktop chrome reads as one application surface.
+ */
+
+body:not(.settings-open) {
+  --chrome-titlebar: rgba(224, 231, 239, 0.96);
+  --chrome-commandbar: rgba(235, 241, 247, 0.94);
+  --chrome-canvas: rgba(232, 238, 245, 0.72);
+  --chrome-sidebar: rgba(225, 233, 241, 0.78);
+  --chrome-statusbar: rgba(226, 233, 241, 0.94);
+  --chrome-control: rgba(255, 255, 255, 0.22);
+  --chrome-control-strong: rgba(255, 255, 255, 0.38);
+  --chrome-menu: rgba(245, 248, 251, 0.985);
+  --chrome-border: rgba(57, 71, 91, 0.16);
+  --chrome-border-strong: rgba(57, 71, 91, 0.23);
+  --chrome-hover: rgba(37, 99, 235, 0.08);
+  --chrome-pressed: rgba(37, 99, 235, 0.14);
+  --chrome-title-text: #5b687b;
+}
+
+html[data-background-material='solid'] body:not(.settings-open) {
+  --chrome-titlebar: color-mix(in srgb, var(--bg) 90%, #d0d8e2 10%);
+  --chrome-commandbar: color-mix(in srgb, var(--bg) 83%, #ffffff 17%);
+  --chrome-canvas: color-mix(in srgb, var(--bg) 92%, transparent 8%);
+  --chrome-sidebar: color-mix(in srgb, var(--bg) 88%, #d8e0e9 12%);
+  --chrome-statusbar: color-mix(in srgb, var(--bg) 90%, #d8e0e9 10%);
+}
+
+html[data-background-material='paper'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(230, 223, 211, 0.97);
+  --chrome-commandbar: rgba(239, 232, 220, 0.94);
+  --chrome-canvas: rgba(242, 235, 221, 0.68);
+  --chrome-sidebar: rgba(231, 223, 209, 0.8);
+  --chrome-statusbar: rgba(232, 224, 211, 0.95);
+  --chrome-control: rgba(255, 252, 246, 0.22);
+  --chrome-control-strong: rgba(255, 252, 246, 0.4);
+  --chrome-menu: rgba(248, 243, 234, 0.99);
+  --chrome-border: rgba(101, 83, 58, 0.16);
+  --chrome-border-strong: rgba(101, 83, 58, 0.24);
+  --chrome-hover: rgba(85, 67, 42, 0.08);
+  --chrome-pressed: rgba(85, 67, 42, 0.14);
+  --chrome-title-text: #6b6256;
+}
+
+html[data-background-material='parchment'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(226, 211, 181, 0.97);
+  --chrome-commandbar: rgba(237, 223, 195, 0.94);
+  --chrome-canvas: rgba(234, 220, 190, 0.7);
+  --chrome-sidebar: rgba(228, 212, 181, 0.82);
+  --chrome-statusbar: rgba(229, 214, 184, 0.96);
+  --chrome-control: rgba(255, 250, 239, 0.2);
+  --chrome-control-strong: rgba(255, 250, 239, 0.38);
+  --chrome-menu: rgba(246, 237, 219, 0.99);
+  --chrome-border: rgba(105, 80, 47, 0.17);
+  --chrome-border-strong: rgba(105, 80, 47, 0.25);
+  --chrome-hover: rgba(86, 62, 33, 0.08);
+  --chrome-pressed: rgba(86, 62, 33, 0.14);
+  --chrome-title-text: #6a5f4e;
+}
+
+html[data-background-material='grid'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(226, 231, 237, 0.97);
+  --chrome-commandbar: rgba(237, 241, 246, 0.94);
+  --chrome-canvas: rgba(245, 247, 250, 0.64);
+  --chrome-sidebar: rgba(228, 233, 239, 0.82);
+  --chrome-statusbar: rgba(229, 234, 240, 0.96);
+  --chrome-control: rgba(255, 255, 255, 0.2);
+  --chrome-control-strong: rgba(255, 255, 255, 0.4);
+  --chrome-menu: rgba(246, 248, 251, 0.99);
+}
+
+html[data-background-material='custom'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(246, 248, 246, 0.62);
+  --chrome-commandbar: rgba(246, 248, 246, 0.54);
+  --chrome-canvas: rgba(246, 248, 246, 0.03);
+  --chrome-sidebar: rgba(242, 245, 243, 0.56);
+  --chrome-statusbar: rgba(246, 248, 246, 0.64);
+  --chrome-control: rgba(255, 255, 255, 0.22);
+  --chrome-control-strong: rgba(255, 255, 255, 0.42);
+  --chrome-menu: rgba(248, 250, 252, 0.97);
+}
+
+/* 内置插画的明度已知，可以让同一背景色真正贯穿窗口各个表面。 */
+html[data-background-preset='mountains'] body:not(.settings-open),
+html[data-background-preset='sunrise'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(248, 249, 247, 0.34);
+  --chrome-commandbar: rgba(248, 249, 247, 0.26);
+  --chrome-canvas: rgba(248, 249, 247, 0.015);
+  --chrome-sidebar: rgba(248, 249, 247, 0.3);
+  --chrome-statusbar: rgba(248, 249, 247, 0.38);
+}
+
+html[data-effective-theme='dark'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(26, 28, 32, 0.98);
+  --chrome-commandbar: rgba(31, 34, 39, 0.96);
+  --chrome-canvas: rgba(24, 26, 31, 0.78);
+  --chrome-sidebar: rgba(28, 31, 36, 0.86);
+  --chrome-statusbar: rgba(27, 29, 34, 0.98);
+  --chrome-control: rgba(255, 255, 255, 0.045);
+  --chrome-control-strong: rgba(255, 255, 255, 0.08);
+  --chrome-menu: rgba(35, 38, 44, 0.99);
+  --chrome-border: rgba(226, 232, 240, 0.13);
+  --chrome-border-strong: rgba(226, 232, 240, 0.2);
+  --chrome-hover: rgba(96, 165, 250, 0.11);
+  --chrome-pressed: rgba(96, 165, 250, 0.18);
+  --chrome-title-text: #b5b9c2;
+}
+
+html[data-effective-theme='dark'][data-background-material='paper'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(31, 30, 27, 0.98);
+  --chrome-commandbar: rgba(38, 36, 32, 0.96);
+  --chrome-canvas: rgba(36, 34, 30, 0.82);
+  --chrome-sidebar: rgba(33, 32, 28, 0.88);
+  --chrome-statusbar: rgba(32, 31, 28, 0.98);
+  --chrome-menu: rgba(43, 41, 36, 0.99);
+  --chrome-border: rgba(232, 226, 211, 0.13);
+  --chrome-border-strong: rgba(232, 226, 211, 0.2);
+}
+
+html[data-effective-theme='dark'][data-background-material='parchment'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(34, 27, 20, 0.98);
+  --chrome-commandbar: rgba(43, 34, 24, 0.96);
+  --chrome-canvas: rgba(42, 33, 23, 0.84);
+  --chrome-sidebar: rgba(37, 29, 21, 0.9);
+  --chrome-statusbar: rgba(35, 28, 21, 0.98);
+  --chrome-menu: rgba(48, 39, 29, 0.99);
+  --chrome-border: rgba(232, 207, 162, 0.13);
+  --chrome-border-strong: rgba(232, 207, 162, 0.21);
+}
+
+html[data-effective-theme='dark'][data-background-material='grid'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(24, 27, 32, 0.98);
+  --chrome-commandbar: rgba(29, 33, 39, 0.96);
+  --chrome-canvas: rgba(24, 27, 32, 0.84);
+  --chrome-sidebar: rgba(26, 29, 35, 0.9);
+  --chrome-statusbar: rgba(25, 28, 33, 0.98);
+  --chrome-menu: rgba(33, 37, 44, 0.99);
+}
+
+html[data-effective-theme='dark'][data-background-material='custom'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(24, 27, 29, 0.64);
+  --chrome-commandbar: rgba(29, 32, 34, 0.56);
+  --chrome-canvas: rgba(18, 20, 22, 0.08);
+  --chrome-sidebar: rgba(25, 29, 30, 0.58);
+  --chrome-statusbar: rgba(24, 27, 29, 0.66);
+  --chrome-menu: rgba(31, 34, 40, 0.98);
+}
+
+html[data-effective-theme='dark'][data-background-preset='mountains'] body:not(.settings-open),
+html[data-effective-theme='dark'][data-background-preset='sunrise'] body:not(.settings-open) {
+  --chrome-titlebar: rgba(18, 20, 22, 0.5);
+  --chrome-commandbar: rgba(18, 20, 22, 0.42);
+  --chrome-canvas: rgba(18, 20, 22, 0.05);
+  --chrome-sidebar: rgba(18, 20, 22, 0.46);
+  --chrome-statusbar: rgba(18, 20, 22, 0.52);
+}
+
+body:not(.settings-open) .window-titlebar {
+  background: var(--chrome-titlebar);
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+body:not(.settings-open) .window-titlebar .topbar {
+  background: transparent;
+  border: 0;
+}
+
+body:not(.settings-open) .window-document-title {
+  color: var(--chrome-title-text);
+}
+
+body:not(.settings-open) .window-document-title.is-editable:hover,
+body:not(.settings-open) .window-document-title.is-editable:focus-visible {
+  background: var(--chrome-control);
+  color: var(--button-text);
+}
+
+body:not(.settings-open) .window-control,
+body:not(.settings-open) .window-titlebar .actions button,
+body:not(.settings-open) .window-titlebar .settings-btn {
+  color: var(--button-text);
+}
+
+body:not(.settings-open) .window-control:hover:not(:disabled),
+body:not(.settings-open) .window-titlebar .actions button:hover:not(:disabled),
+body:not(.settings-open) .window-titlebar .settings-btn:hover:not(:disabled) {
+  background: var(--chrome-hover);
+  box-shadow: none;
+}
+
+body:not(.settings-open) .window-control:active:not(:disabled),
+body:not(.settings-open) .window-titlebar .actions button:active:not(:disabled),
+body:not(.settings-open) .window-titlebar .settings-btn:active:not(:disabled) {
+  background: var(--chrome-pressed);
+}
+
+body:not(.settings-open) .window-close:hover:not(:disabled) { background: #dc2626; color: #fff; }
+body:not(.settings-open) .window-close:active:not(:disabled) { background: #b91c1c; color: #fff; }
+
+body:not(.settings-open) .workspace {
+  background: var(--chrome-canvas);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body:not(.settings-open) .file-tree-panel {
+  background: var(--chrome-sidebar);
+  border-right-color: var(--chrome-border);
+}
+
+body:not(.settings-open) .file-tree-header {
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+body:not(.settings-open) .content-stage-header {
+  min-height: 48px;
+  padding: 7px 14px;
+  gap: 8px;
+  background: var(--chrome-commandbar);
+  border-bottom: 1px solid var(--chrome-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+body:not(.settings-open) .content-stage-body,
+body:not(.settings-open) .panel.editor-panel,
+body:not(.settings-open) .panel.preview-panel {
+  background: transparent;
+}
+
+body:not(.settings-open) .content-stage-format {
+  gap: 6px;
+}
+
+body:not(.settings-open) .editor-format-toolbar {
+  gap: 2px;
+}
+
+body:not(.settings-open) .editor-format-group + .editor-format-group {
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--chrome-border);
+}
+
+body:not(.settings-open) .editor-format-group > button,
+body:not(.settings-open) .pane-action-btn,
+body:not(.settings-open) .pane-clear-btn {
+  border-radius: 7px;
+  background: transparent;
+  color: var(--button-text);
+  box-shadow: none;
+}
+
+body:not(.settings-open) .editor-format-group > button:hover:not(:disabled),
+body:not(.settings-open) .pane-action-btn:hover:not(:disabled) {
+  background: var(--chrome-hover);
+  color: var(--primary-deep);
+  box-shadow: none;
+}
+
+body:not(.settings-open) .editor-format-group > button:active:not(:disabled),
+body:not(.settings-open) .pane-action-btn:active:not(:disabled) {
+  background: var(--chrome-pressed);
+}
+
+body:not(.settings-open) .pane-clear-btn {
+  margin-right: 2px;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+body:not(.settings-open) .pane-action-group {
+  gap: 2px;
+  height: 32px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+body:not(.settings-open) .pane-action-group > * + * {
+  border-left: 0;
+}
+
+body:not(.settings-open) .pane-action-group > .pane-action-btn,
+body:not(.settings-open) .pane-menu-wrap > .pane-action-btn {
+  border-radius: 7px;
+}
+
+body:not(.settings-open) .panel-header .output-view-toggle,
+body:not(.settings-open) .content-stage-header .output-view-toggle {
+  border-color: var(--chrome-border);
+  border-radius: 8px;
+  background: var(--chrome-control-strong);
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+body:not(.settings-open) .panel-header .output-view-toggle:hover,
+body:not(.settings-open) .content-stage-header .output-view-toggle:hover {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--chrome-border));
+  background: var(--chrome-hover);
+  color: var(--primary-deep);
+}
+
+body:not(.settings-open) .output-view-icon {
+  background: transparent;
+}
+
+body:not(.settings-open) .output-view-state-preview .output-view-icon,
+body:not(.settings-open) .output-view-state-source .output-view-icon {
+  border-color: var(--chrome-border);
+}
+
+body:not(.settings-open) .statusbar {
+  border-top-color: var(--chrome-border);
+  background: var(--chrome-statusbar);
+  color: var(--text-muted);
+}
+
+body:not(.settings-open) .file-tree-splitter::after,
+body:not(.settings-open) .splitter::after {
+  background: var(--chrome-border);
+}
+
+body:not(.settings-open) .conversion-menu,
+body:not(.settings-open) .file-menu,
+body:not(.settings-open) .recent-files-list,
+body:not(.settings-open) .settings-menu,
+body:not(.settings-open) .pane-action-menu,
+body:not(.settings-open) .quick-export-menu,
+body:not(.settings-open) #editor-context-menu,
+body:not(.settings-open) .editor-context-submenu {
+  border-color: var(--chrome-border-strong);
+  background: var(--chrome-menu);
+  color: var(--text);
+}
+
+body:not(.settings-open) .find-replace-bar {
+  border-color: var(--chrome-border);
+  background: var(--chrome-commandbar);
+}
+
+body:not(.settings-open) .window-titlebar,
+body:not(.settings-open) .workspace,
+body:not(.settings-open) .file-tree-panel,
+body:not(.settings-open) .content-stage-header,
+body:not(.settings-open) .statusbar {
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(.settings-open) .window-titlebar,
+  body:not(.settings-open) .workspace,
+  body:not(.settings-open) .file-tree-panel,
+  body:not(.settings-open) .content-stage-header,
+  body:not(.settings-open) .statusbar {
+    transition: none;
+  }
+}

@@ -84,7 +84,15 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: 安装前端依赖
-        run: npm install
+        run: npm ci
+
+      - name: 发布前质量门禁
+        run: |
+          npm run typecheck
+          npm test
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: 构建并发布
         uses: tauri-apps/tauri-action@v0

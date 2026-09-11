@@ -156,37 +156,42 @@ export function createTreeActions(options: {
   }
 
   async function deleteSidebarEntry(path: string, name: string, isDir: boolean) {
+    const currentFile = deps.getCurrentFile()
+    const sourcePath = deps.getSourceDocumentPath()
+    const deletingCurrentFile = pathsEqual(currentFile, path)
+    const deletingCurrentSource = Boolean(sourcePath && pathsEqual(sourcePath, path))
+    const deletingOpenDir = Boolean(
+      isDir
+      && (
+        (currentFile && (pathsEqual(currentFile, path) || normalizePathKey(currentFile).startsWith(`${normalizePathKey(path)}/`)))
+        || (sourcePath && (pathsEqual(sourcePath, path) || normalizePathKey(sourcePath).startsWith(`${normalizePathKey(path)}/`)))
+      ),
+    )
     const tip = isDir
-      ? `确定删除文件夹「${name}」及其全部内容？\n\n此操作会删除本地文件，不可恢复。`
-      : `确定删除「${name}」？\n\n此操作会删除本地文件，不可恢复。`
+      ? `确定把文件夹「${name}」及其全部内容移到系统回收站？`
+      : `确定把「${name}」移到系统回收站？`
     const ok = await deps.appConfirm(tip, {
-      title: isDir ? '删除文件夹' : '删除文件',
-      confirmText: '删除',
+      title: '移到回收站',
+      confirmText: '移到回收站',
       cancelText: '取消',
       danger: true,
     })
     if (!ok) return
+    if (
+      (deletingCurrentFile || deletingCurrentSource || deletingOpenDir)
+      && deps.confirmDocumentLeave
+      && !(await deps.confirmDocumentLeave('把当前文件移到回收站'))
+    ) return
     try {
       await deletePath(path)
-      const currentFile = deps.getCurrentFile()
-      const sourcePath = deps.getSourceDocumentPath()
-      const deletingCurrentFile = pathsEqual(currentFile, path)
-      const deletingCurrentSource = Boolean(sourcePath && pathsEqual(sourcePath, path))
-      const deletingOpenDir = Boolean(
-        isDir
-        && (
-          (currentFile && (pathsEqual(currentFile, path) || normalizePathKey(currentFile).startsWith(`${normalizePathKey(path)}/`)))
-          || (sourcePath && (pathsEqual(sourcePath, path) || normalizePathKey(sourcePath).startsWith(`${normalizePathKey(path)}/`)))
-        ),
-      )
       if (deletingCurrentFile || deletingCurrentSource || deletingOpenDir) {
-        deps.closeCurrentDocument({ status: `已删除「${name}」` })
+        deps.closeCurrentDocument({ status: `已移到回收站「${name}」` })
       }
       expandedTreeDirectories.delete(path)
       await renderWorkspaceTree()
-      deps.showToast(`已删除「${name}」`, 'success')
+      deps.showToast(`已移到回收站「${name}」`, 'success')
     } catch (error) {
-      deps.showToast(`删除失败：${errMsg(error)}`, 'error')
+      deps.showToast(`移到回收站失败：${errMsg(error)}`, 'error')
     }
   }
 
@@ -229,7 +234,7 @@ export function createTreeActions(options: {
     }
     if (action === 'open-file') {
       if (target.kind === 'markdown') await deps.openMarkdownPath(target.path)
-      else if (target.kind === 'docx' || target.kind === 'xlsx') await deps.importDroppedPath(target.path)
+      else if (target.kind === 'docx' || target.kind === 'xlsx' || target.kind === 'document') await deps.importDroppedPath(target.path)
       else if (target.kind === 'image') await insertImageFromPath(target.path)
       else deps.showToast('暂不支持直接打开此类型', 'info')
       return

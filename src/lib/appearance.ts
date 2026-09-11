@@ -1,6 +1,23 @@
 export type BackgroundFit = 'cover' | 'contain' | 'fill'
+export type ThemeMode = 'light' | 'dark' | 'system'
+export type BackgroundMaterial = 'solid' | 'paper' | 'parchment' | 'grid' | 'custom'
+export type BackgroundPreset =
+  | 'none'
+  | 'mist'
+  | 'sand'
+  | 'mint'
+  | 'blush'
+  | 'lavender'
+  | 'mountains'
+  | 'sunrise'
+  | 'custom'
+export type InterfaceDensity = 'compact' | 'comfortable'
 
 export interface AppearanceSettings {
+  themeMode: ThemeMode
+  backgroundMaterial: BackgroundMaterial
+  backgroundPreset: BackgroundPreset
+  interfaceDensity: InterfaceDensity
   backgroundColor: string
   backgroundFit: BackgroundFit
   backgroundOpacity: number
@@ -20,9 +37,13 @@ export interface StoredBackgroundAsset {
 }
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
+  themeMode: 'light',
+  backgroundMaterial: 'solid',
+  backgroundPreset: 'mist',
+  interfaceDensity: 'comfortable',
   backgroundColor: '#e8eef5',
   backgroundFit: 'cover',
-  backgroundOpacity: 100,
+  backgroundOpacity: 85,
   panelOpacity: 94,
   codeBlockOpacity: 36,
   adaptiveContrastEnabled: true,
@@ -30,6 +51,37 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   buttonTextColor: '#172033',
   editorColor: '#172033',
   previewColor: '#1e293b',
+}
+
+type SelectableBackgroundPreset = Exclude<BackgroundPreset, 'none' | 'custom'>
+
+export const BACKGROUND_PRESETS: Record<SelectableBackgroundPreset, {
+  material: BackgroundMaterial
+  color: string
+}> = {
+  mist: { material: 'solid', color: '#e8eef5' },
+  sand: { material: 'solid', color: '#f1e5cc' },
+  mint: { material: 'solid', color: '#deeee4' },
+  blush: { material: 'solid', color: '#f3e1e7' },
+  lavender: { material: 'solid', color: '#e8e3f2' },
+  mountains: { material: 'custom', color: '#e5eeeb' },
+  sunrise: { material: 'custom', color: '#e5cfd2' },
+}
+
+export function backgroundPresetPatch(preset: BackgroundPreset): (
+  Pick<AppearanceSettings, 'backgroundPreset' | 'backgroundMaterial'>
+  & Partial<Pick<AppearanceSettings, 'backgroundColor'>>
+) | null {
+  if (preset === 'custom') {
+    return { backgroundPreset: preset, backgroundMaterial: 'custom' }
+  }
+  if (preset === 'none') return null
+  const definition = BACKGROUND_PRESETS[preset]
+  return {
+    backgroundPreset: preset,
+    backgroundMaterial: definition.material,
+    backgroundColor: definition.color,
+  }
 }
 
 const SETTINGS_KEY = 'markflow:appearance'
@@ -87,6 +139,30 @@ const isBackgroundFit = (value: unknown): value is BackgroundFit => (
   value === 'cover' || value === 'contain' || value === 'fill'
 )
 
+const isThemeMode = (value: unknown): value is ThemeMode => (
+  value === 'light' || value === 'dark' || value === 'system'
+)
+
+const isBackgroundMaterial = (value: unknown): value is BackgroundMaterial => (
+  value === 'solid' || value === 'paper' || value === 'parchment' || value === 'grid' || value === 'custom'
+)
+
+export const isBackgroundPreset = (value: unknown): value is BackgroundPreset => (
+  value === 'none'
+  || value === 'mist'
+  || value === 'sand'
+  || value === 'mint'
+  || value === 'blush'
+  || value === 'lavender'
+  || value === 'mountains'
+  || value === 'sunrise'
+  || value === 'custom'
+)
+
+const isInterfaceDensity = (value: unknown): value is InterfaceDensity => (
+  value === 'compact' || value === 'comfortable'
+)
+
 const clamp = (value: unknown, min: number, max: number, fallback: number) => {
   const number = typeof value === 'number' ? value : Number(value)
   return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback
@@ -98,8 +174,25 @@ export function loadAppearanceSettings(): AppearanceSettings {
     const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem(LEGACY_SETTINGS_KEY)
     const saved = JSON.parse(raw || 'null') as Partial<AppearanceSettings> | null
     if (!saved) return { ...DEFAULT_APPEARANCE }
+    const backgroundMaterial = isBackgroundMaterial(saved.backgroundMaterial)
+      ? saved.backgroundMaterial
+      : DEFAULT_APPEARANCE.backgroundMaterial
+    const backgroundColor = isColor(saved.backgroundColor)
+      ? saved.backgroundColor
+      : DEFAULT_APPEARANCE.backgroundColor
+    const inferredPreset: BackgroundPreset = backgroundMaterial === 'custom'
+      ? 'custom'
+      : backgroundMaterial === 'solid' && backgroundColor.toLowerCase() === BACKGROUND_PRESETS.mist.color
+        ? 'mist'
+        : 'none'
     return {
-      backgroundColor: isColor(saved.backgroundColor) ? saved.backgroundColor : DEFAULT_APPEARANCE.backgroundColor,
+      themeMode: isThemeMode(saved.themeMode) ? saved.themeMode : DEFAULT_APPEARANCE.themeMode,
+      backgroundMaterial,
+      backgroundPreset: isBackgroundPreset(saved.backgroundPreset) ? saved.backgroundPreset : inferredPreset,
+      interfaceDensity: isInterfaceDensity(saved.interfaceDensity)
+        ? saved.interfaceDensity
+        : DEFAULT_APPEARANCE.interfaceDensity,
+      backgroundColor,
       backgroundFit: isBackgroundFit(saved.backgroundFit) ? saved.backgroundFit : DEFAULT_APPEARANCE.backgroundFit,
       backgroundOpacity: clamp(saved.backgroundOpacity, 0, 100, DEFAULT_APPEARANCE.backgroundOpacity),
       panelOpacity: clamp(saved.panelOpacity, 5, 100, DEFAULT_APPEARANCE.panelOpacity),

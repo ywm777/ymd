@@ -38,6 +38,7 @@
 
 | Command | 入参 | 出参 |
 |---------|------|------|
+| `document_to_markdown` | `path?` / `bytes?` / `format?` | `{ html, markdown, warnings? }`；anydoc 通用导入 |
 | `xlsx_to_markdown` | `path?` / `bytes?`（path 优先） | `{ html, markdown, warnings? }` |
 | `docx_to_source_and_markdown` | `path?` / `bytes?` | 同上 |
 | `markdown_to_html_document` | `markdown`, `title` | HTML 字符串 |
@@ -60,8 +61,7 @@
 
 | 能力 | Controller | 原生桥 |
 |------|------------|--------|
-| Office 导入 / 导出 | [`import-export/controller.ts`](../src/features/import-export/controller.ts) | `nativeXlsx*` / `nativeDocx*` / `nativeMarkdownTo*` |
-| 大纲 | [`outline/controller.ts`](../src/features/outline/controller.ts) | `nativeAnalyzeOutline`（≥ 48KB；隐藏面板不算） |
+| 文档导入 / 导出 | [`import-export/controller.ts`](../src/features/import-export/controller.ts) | `nativeDocument*` / `nativeXlsx*` / `nativeDocx*` / `nativeMarkdownTo*` |
 | 查找 | [`find/controller.ts`](../src/features/find/controller.ts) | `nativeAnalyzeSearch`（≥ 48KB；面板关闭不算） |
 | 预览块地图 | [`preview/controller.ts`](../src/features/preview/controller.ts) | 无（TS only） |
 
@@ -82,18 +82,36 @@
 - 窗口几何：Rust 显示前应用磁盘记忆，避免默认尺寸闪一下  
 - 公开发布仓库：`ywm777/Markflow`
 
+## 工作区布局轴（前端）
+
+**固定单区**：源码与预览同一主区域切换，不再提供左右分屏。
+
+| 状态 | 值 | 持久化 |
+|------|-----|--------|
+| `mainSurface` | `editor` \| `preview` | `markflow:mainSurface`（默认 editor） |
+
+- 固定功能栏：左「源码/预览」切换，右「导出 / 查找 / 粘贴 / 复制」
+- `isPreviewDomVisible`：源码表面时只维护 block map
+- viewport-sync：单区不同时可见两侧，不做双向滚动同步
+
 ## 测试
 
 ```bash
-# JS 转换 / 大纲 smoke（不依赖 Tauri）
-npm run smoke
+# JS 转换 smoke + analyze 契约（fixtures/analyze，不依赖 Tauri）
+npm run test
 
-# Rust 单测（转换 + 导入 + 大纲/搜索）
-cd src-tauri && cargo test
+# 仅契约
+npm run test:contract
+
+# Rust 单测 + 契约（lib + tests/contract_analyze.rs）
+npm run test:rust
+# 或：cd src-tauri && cargo test
 
 # 前端类型
 npm run typecheck
 ```
+
+Word 导出样式规格见 [`WORD_EXPORT_SPEC.md`](./WORD_EXPORT_SPEC.md)。
 
 ## 依赖减脂
 
@@ -118,4 +136,3 @@ npm run typecheck
 
 1. 超大 Office 转后台线程 + 可取消  
 2. 若预览渲染迁到与 Rust 同序的管线，再评估 `analyze_block_map`  
-

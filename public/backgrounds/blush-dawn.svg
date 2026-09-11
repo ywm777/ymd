@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#edcfd3"/>
+      <stop offset="0.48" stop-color="#e4d7e1"/>
+      <stop offset="1" stop-color="#cfdee0"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.3" cy="0.24" r="0.34">
+      <stop offset="0" stop-color="#f4dfc3" stop-opacity="0.58"/>
+      <stop offset="0.4" stop-color="#f1dcc2" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#f1dcc2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#cfaab2" stop-opacity="0.34"/>
+      <stop offset="0.5" stop-color="#bfaabc" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#9fbabe" stop-opacity="0.34"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#dawn)"/>
+  <rect width="1600" height="1000" fill="url(#sun)"/>
+  <circle cx="470" cy="260" r="76" fill="#f4dec1" fill-opacity="0.42"/>
+  <path d="M-80 626c260-146 442-138 648-42 213 100 366 80 538-13 196-106 361-92 574 42v387H-80Z" fill="#d9bcc4" fill-opacity="0.38"/>
+  <path d="M-80 716c226-116 412-102 628-5 224 101 414 79 594-28 195-115 358-97 538 8v309H-80Z" fill="url(#ribbon)"/>
+  <path d="M-80 838c245-92 439-66 646 20 214 89 400 76 578-9 194-93 355-86 536-18v169H-80Z" fill="#f2e7e6" fill-opacity="0.2"/>
+  <path d="M0 568c272 40 472-29 711-17 302 15 541 75 889 4v94c-336 58-593 2-880-13-249-13-446 54-720 17Z" fill="#fff5ef" fill-opacity="0.16"/>
+</svg>

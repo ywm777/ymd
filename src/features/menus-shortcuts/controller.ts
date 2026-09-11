@@ -1,10 +1,6 @@
-/** 顶栏下拉菜单、文件关联设置、全局快捷键与内容缩放 */
+/** 顶栏下拉菜单、全局快捷键与内容缩放 */
 
-import {
-  registerMdHandler,
-  openDefaultAppsSettings,
-  errMsg,
-} from '../../services/fs'
+import { loadEditorPrefs, normalizeContentZoom, updateEditorPrefs } from '../../core/app-prefs'
 
 export const CONTENT_ZOOM_MIN = 70
 export const CONTENT_ZOOM_MAX = 180
@@ -15,14 +11,10 @@ export type MenusShortcutsDom = {
   fileMenu: HTMLElement
   recentFilesBtn: HTMLElement
   recentFilesList: HTMLElement
-  settingsBtn: HTMLElement
-  settingsMenu: HTMLElement
   conversionBtn: HTMLButtonElement
   conversionMenu: HTMLElement
   quickExportBtn: HTMLButtonElement
   quickExportMenu: HTMLElement
-  appearanceSettingsBtn: HTMLElement
-  appearanceDialog: HTMLDialogElement
   editor: import('../editor/editor-port').EditorPort
   preview: HTMLElement
   zoomLevelEl: HTMLElement
@@ -36,14 +28,12 @@ export type MenusShortcutsDeps = {
   saveMarkdown: () => void | Promise<void>
   openFindReplace: (options?: { replace?: boolean }) => void
   closeFindReplace: () => void
-  toggleOutline: () => void
   toggleFileTree: () => void
 }
 
 export type MenusShortcutsController = {
   toggleFileMenu: (open: boolean) => void
   isFileMenuOpen: () => boolean
-  toggleSettingsMenu: (open: boolean) => void
   toggleConversionMenu: (open: boolean) => void
   toggleQuickExportMenu: (open: boolean) => void
   setContentZoom: (nextZoom: number) => void
@@ -56,7 +46,7 @@ export function createMenusShortcutsController(
   dom: MenusShortcutsDom,
   deps: MenusShortcutsDeps,
 ): MenusShortcutsController {
-  let contentZoom = 100
+  let contentZoom = loadEditorPrefs().contentZoom
   let restoringZoomScroll = false
   let lastWheelZoomAt = 0
 
@@ -97,22 +87,13 @@ export function createMenusShortcutsController(
     }
   }
 
-  function isSettingsMenuOpen() {
-    return dom.settingsMenu.classList.contains('open')
-  }
-
-  function toggleSettingsMenu(open: boolean) {
-    setMenuOpen(dom.settingsMenu, open)
-    dom.settingsBtn.setAttribute('aria-expanded', String(open))
-  }
-
   function scrollProgress(scrollTop: number, scrollHeight: number, clientHeight: number) {
     const range = scrollHeight - clientHeight
     return range > 0 ? scrollTop / range : 0
   }
 
   function setContentZoom(nextZoom: number) {
-    const clamped = Math.min(CONTENT_ZOOM_MAX, Math.max(CONTENT_ZOOM_MIN, nextZoom))
+    const clamped = normalizeContentZoom(nextZoom)
     if (clamped === contentZoom) {
       const atLimit = clamped === CONTENT_ZOOM_MIN || clamped === CONTENT_ZOOM_MAX
       deps.showToast(atLimit ? `显示比例已达 ${clamped}%` : `内容显示 ${clamped}%`, 'info')
@@ -134,6 +115,10 @@ export function createMenusShortcutsController(
     document.documentElement.style.setProperty('--content-scale', String(contentZoom / 100))
     dom.zoomLevelEl.textContent = `${contentZoom}%`
     dom.zoomLevelEl.setAttribute('aria-label', `内容显示比例 ${contentZoom}%`)
+    try { updateEditorPrefs({ contentZoom }) } catch { /* 当前会话仍保持生效 */ }
+    window.dispatchEvent(new CustomEvent('markflow:content-zoom-changed', {
+      detail: { value: contentZoom },
+    }))
 
     requestAnimationFrame(() => {
       dom.editor.setScrollTop(
@@ -146,11 +131,13 @@ export function createMenusShortcutsController(
   }
 
   function setup() {
+    document.documentElement.style.setProperty('--content-scale', String(contentZoom / 100))
+    dom.zoomLevelEl.textContent = `${contentZoom}%`
+    dom.zoomLevelEl.setAttribute('aria-label', `内容显示比例 ${contentZoom}%`)
     dom.conversionBtn.addEventListener('click', (event) => {
       event.stopPropagation()
       const open = !isConversionMenuOpen()
       toggleFileMenu(false)
-      toggleSettingsMenu(false)
       toggleQuickExportMenu(false)
       toggleConversionMenu(open)
     })
@@ -161,7 +148,6 @@ export function createMenusShortcutsController(
       const open = !isQuickExportMenuOpen()
       toggleFileMenu(false)
       toggleConversionMenu(false)
-      toggleSettingsMenu(false)
       toggleQuickExportMenu(open)
     })
     dom.quickExportMenu.addEventListener('click', () => toggleQuickExportMenu(false))
@@ -169,7 +155,6 @@ export function createMenusShortcutsController(
     dom.fileBtn.addEventListener('click', (event) => {
       event.stopPropagation()
       toggleConversionMenu(false)
-      toggleSettingsMenu(false)
       toggleQuickExportMenu(false)
       toggleFileMenu(!isFileMenuOpen())
     })
@@ -177,24 +162,8 @@ export function createMenusShortcutsController(
       if ((event.target as Element | null)?.closest('[data-file]')) toggleFileMenu(false)
     })
 
-    dom.settingsBtn.addEventListener('click', (e) => {
-      e.stopPropagation()
-      const open = !isSettingsMenuOpen()
-      toggleFileMenu(false)
-      toggleConversionMenu(false)
-      toggleQuickExportMenu(false)
-      toggleSettingsMenu(open)
-    })
-
-    dom.appearanceSettingsBtn.addEventListener('click', (e) => {
-      e.stopPropagation()
-      toggleSettingsMenu(false)
-      if (!dom.appearanceDialog.open) dom.appearanceDialog.showModal()
-    })
-
     // 点击菜单外部收起
     document.addEventListener('click', () => {
-      toggleSettingsMenu(false)
       toggleConversionMenu(false)
       toggleFileMenu(false)
       toggleQuickExportMenu(false)
@@ -202,10 +171,6 @@ export function createMenusShortcutsController(
 
     // ESC 收起菜单
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && isSettingsMenuOpen()) {
-        toggleSettingsMenu(false)
-        dom.settingsBtn.focus()
-      }
       if (e.key === 'Escape' && isConversionMenuOpen()) {
         toggleConversionMenu(false)
         dom.conversionBtn.focus()
@@ -218,31 +183,6 @@ export function createMenusShortcutsController(
         toggleQuickExportMenu(false)
         dom.quickExportBtn.focus()
       }
-    })
-
-    document.querySelectorAll<HTMLButtonElement>('[data-setting]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        toggleSettingsMenu(false)
-        const action = btn.dataset.setting
-        deps.setBusy(true)
-        try {
-          if (action === 'open-with') {
-            await registerMdHandler()
-            deps.showToast('已启用 Markdown 打开方式与新建菜单', 'success')
-            deps.setStatus('已注册 .md 打开方式和「新建」菜单')
-          } else if (action === 'default-app') {
-            await registerMdHandler()
-            await openDefaultAppsSettings()
-            deps.showToast('已打开系统设置，请在 .md 中选择 MarkFlow', 'info')
-            deps.setStatus('请在系统「默认应用」里把 .md 设为 MarkFlow')
-          }
-        } catch (err) {
-          deps.showToast(`操作失败：${errMsg(err)}`, 'error')
-          deps.setStatus(`操作失败：${errMsg(err)}`)
-        } finally {
-          deps.setBusy(false)
-        }
-      })
     })
 
     // Enter / Tab / Ctrl+I 已迁入 CodeMirror keymap（cm6-editor-port）
@@ -271,11 +211,6 @@ export function createMenusShortcutsController(
       if (mod && !e.altKey && e.key.toLowerCase() === 'h') {
         e.preventDefault()
         deps.openFindReplace({ replace: true })
-        return
-      }
-      if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
-        e.preventDefault()
-        deps.toggleOutline()
         return
       }
 
@@ -308,7 +243,6 @@ export function createMenusShortcutsController(
   return {
     toggleFileMenu,
     isFileMenuOpen,
-    toggleSettingsMenu,
     toggleConversionMenu,
     toggleQuickExportMenu,
     setContentZoom,

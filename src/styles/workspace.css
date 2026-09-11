@@ -10,6 +10,62 @@
   --tree-width: 230px;
   --tree-editor-offset: 115px;
 }
+/* 主内容列：单区时顶栏固定切换钮 + 下方编辑/预览体
+ * 高度链必须 min-height:0 + overflow 约束，否则 #preview 无法内部滚动，表格被裁切 */
+.content-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.content-stage-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(248, 250, 252, 0.14);
+}
+.content-stage-header-spacer { flex: 1 1 auto; min-width: 8px; }
+/* 源码/预览切换：贴右功能组左侧，位置固定 */
+.content-stage-header > #surface-toggle {
+  flex: 0 0 auto;
+  margin-right: 2px;
+}
+/* 左侧格式区：清空 + H1/H2… */
+.content-stage-format {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.content-stage-format .pane-clear-btn {
+  flex: 0 0 auto;
+}
+.content-stage-format .editor-format-toolbar {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* 预览/源码态：格式栏仅编辑态有用而隐藏；清空按钮常驻，不受切换影响 */
+.workspace.main-preview .content-stage-format .editor-format-toolbar,
+.workspace:has(.editor-panel.is-source-mode) .content-stage-format .editor-format-toolbar {
+  display: none;
+}
+.content-stage-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
 .file-tree-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -101,6 +157,8 @@
 .file-tree {
   min-height: 0;
   overflow: auto;
+  /* 预留滚动条槽位，避免内容溢出时滚动条出现导致整列横向抖动 */
+  scrollbar-gutter: stable;
   padding: 2px 8px 14px;
 }
 .file-tree-empty {
@@ -180,7 +238,8 @@ body.is-reordering-projects * {
 .project-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* 固定操作列宽度，避免 hover 出现「…」时整行文字左右跳动 */
+  grid-template-columns: minmax(0, 1fr) 28px;
   align-items: center;
   min-height: 34px;
   padding: 0 6px 0 8px;
@@ -256,20 +315,27 @@ body.is-reordering-projects * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.project-row.is-active .project-row-name { font-weight: 600; }
+/* 不改 font-weight，避免激活态文字宽度跳变 */
+.project-row.is-active .project-row-name { font-weight: 500; }
 .project-row-actions,
 .file-tree-row-actions {
-  display: none;
+  /* 始终占位，仅用透明度显隐，杜绝 hover 挤布局 */
+  display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
   flex: 0 0 auto;
+  width: 28px;
+  opacity: 0;
+  pointer-events: none;
 }
 .project-row:hover .project-row-actions,
 .project-row.is-active .project-row-actions,
 .project-row:focus-within .project-row-actions,
 .file-tree-row:hover .file-tree-row-actions,
 .file-tree-row:focus-within .file-tree-row-actions {
-  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 .project-row-action,
 .file-tree-row-action {
@@ -364,7 +430,8 @@ body.is-reordering-projects * {
 }
 .file-tree-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* 固定操作列宽度，与 project-row 一致，hover「…」不挤文字 */
+  grid-template-columns: minmax(0, 1fr) 28px;
   width: 100%;
   min-height: 30px;
   padding: 0 4px 0 0;
@@ -380,7 +447,8 @@ body.is-reordering-projects * {
 .file-tree-row.is-active {
   background: rgba(37, 99, 235, 0.12);
   color: var(--primary-deep);
-  font-weight: 600;
+  /* 不改 font-weight，避免激活态文字宽度跳变 */
+  font-weight: inherit;
 }
 .file-tree-row-main {
   display: flex;
@@ -414,42 +482,68 @@ body.is-reordering-projects * {
 .workspace.file-tree-hidden .file-tree-splitter { display: none; }
 .workspace.file-tree-hidden .file-tree-header,
 .workspace.file-tree-hidden .file-tree { display: none; }
-.workspace:not(.file-tree-hidden) .editor-panel { flex-basis: calc(var(--split) - var(--tree-editor-offset)); }
-.editor-panel { flex: 0 0 var(--split); min-width: 280px; }
-.editor-panel { border-right: 1px solid var(--border); }
-.preview-panel { flex: 1 1 auto; min-width: 240px; }
-.workspace.editor-hidden .editor-panel,
-.workspace.editor-hidden .splitter { display: none; }
-.workspace.editor-hidden .preview-panel { min-width: 0; width: 100%; }
-/* 阅读模式：预览居中、更宽行宽，接近 Obsidian Reading View */
-.workspace.is-reading-mode .preview-panel {
-  max-width: none;
+/*
+ * 必须用 .panel.xxx 提高优先级：后面的 .panel { display:grid } 会盖掉单类选择器，
+ * 导致 content-stage 高度链断裂 → 源码/预览只显示标题、无法滚动。
+ */
+.panel.editor-panel {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  border-right: 0;
+  grid-template-rows: none;
+  overflow: hidden;
 }
-.workspace.is-reading-mode #preview {
-  max-width: min(860px, 100%);
-  margin: 0 auto;
-  padding: 28px 36px 64px;
-  background: #f8fafc;
-  box-shadow: none;
+.panel.editor-panel > .panel-header { flex: 0 0 auto; }
+.panel.editor-panel > .editor-stack {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
-.workspace.is-reading-mode #preview.is-medium-doc,
-.workspace.is-reading-mode #preview.is-large-doc {
-  background: #f8fafc;
+.panel.preview-panel {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  grid-template-rows: none;
+  overflow: hidden;
 }
 
-#editor-toggle-btn .editor-show-icon { display: none; }
-#editor-toggle-btn[aria-expanded="false"] .editor-hide-icon { display: none; }
-#editor-toggle-btn[aria-expanded="false"] .editor-show-icon { display: block; }
-
-.splitter {
-  flex: 0 0 8px;
-  margin: 0 2px;
-  border-radius: 0;
-  background: transparent;
-  cursor: col-resize;
-  position: relative;
-  z-index: 5;
+/* —— 单区：主表面 editor | preview —— */
+.workspace.main-editor .panel.preview-panel {
+  display: none !important;
 }
+.workspace.main-preview .panel.editor-panel {
+  display: none !important;
+}
+/* 预览表面：#preview 唯一滚动容器 */
+.workspace.main-preview .panel.preview-panel #preview {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  overflow: auto;
+}
+.workspace.main-preview .panel.preview-panel #raw-output {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+/* 预览阅读排版：铺满内容区宽度，左右留阅读边距（长文行宽仍可控） */
+.workspace.main-preview #preview {
+  max-width: 100%;
+  margin: 0;
+  padding: 28px 48px 64px;
+  box-sizing: border-box;
+}
+
+/* 编辑/预览分隔条已移除（固定单区） */
 .file-tree-splitter {
   position: relative;
   z-index: 5;
@@ -466,35 +560,13 @@ body.is-reordering-projects * {
 .file-tree-splitter:hover::after,
 .file-tree-splitter.dragging::after { background: var(--text-soft); }
 .file-tree-splitter:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
-.splitter::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 4px;
-  height: 44px;
-  border: 0;
-  border-radius: 0;
-  background: var(--border-strong);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
-}
-.splitter:hover::after,
-.splitter.dragging::after {
-  border-color: transparent;
-  background: var(--text-soft);
-  box-shadow: none;
-}
-.splitter:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 
 .panel {
   position: relative;
   isolation: isolate;
-  display: grid;
-  grid-template-rows: auto 1fr;
+  /* 默认不再用 grid 占位；editor/preview 由 .panel.editor-panel 等 flex 规则接管 */
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   background: rgba(255, 255, 255, var(--panel-opacity));
   border: 0;
@@ -503,7 +575,7 @@ body.is-reordering-projects * {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   /* 可见：导出/面板菜单从 header 向下展开；内容区自行 overflow */
-  overflow: visible;
+  overflow: hidden;
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 .panel::before,
@@ -515,9 +587,10 @@ body.is-reordering-projects * {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: center;
+  /* 默认紧凑左排；右侧操作组靠 margin-left:auto 贴右（见 window.css） */
+  justify-content: flex-start;
+  gap: 10px;
   padding: 10px 16px;
   overflow: visible; /* 导出等下拉菜单不可被裁切 */
   border-bottom: 1px solid var(--border);
@@ -542,8 +615,9 @@ body.is-reordering-projects * {
   z-index: 1;
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
-  height: 100%;
+  /* 不要 height:100%：在 flex 父级下会算不准，导致 Word 原文/编辑器裁切 */
   overflow: hidden;
 }
 .editor-body {
@@ -559,6 +633,7 @@ body.is-reordering-projects * {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .find-replace-bar {
@@ -665,82 +740,6 @@ body.is-reordering-projects * {
   outline-offset: 1px;
 }
 
-.outline-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 200px;
-  width: 200px;
-  min-width: 160px;
-  max-width: 280px;
-  border-right: 1px solid rgba(71, 85, 105, 0.14);
-  background: rgba(241, 245, 249, 0.42);
-  overflow: hidden;
-}
-.outline-panel[hidden] { display: none !important; }
-.outline-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-bottom: 1px solid rgba(71, 85, 105, 0.1);
-  color: var(--text);
-  font-size: 12px;
-}
-.outline-header strong { font-weight: 700; }
-.outline-empty {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-.outline-empty[hidden] { display: none !important; }
-.outline-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  /* 稳定滚动条占用宽度，避免 hover/激活时滚动条出现/消失导致列表宽度抖动 */
-  scrollbar-gutter: stable;
-  padding: 6px;
-}
-.outline-item {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--editor-text);
-  font-size: 12px;
-  line-height: 1.35;
-  text-align: left;
-  cursor: pointer;
-  /* 预留加粗空间，避免 is-active/level-1 切换 font-weight 时文本宽度跳变 */
-  font-weight: 400;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.outline-item:hover {
-  background: rgba(37, 99, 235, 0.08);
-  color: var(--primary-deep);
-}
-.outline-item.is-active {
-  background: rgba(37, 99, 235, 0.14);
-  color: var(--primary-deep);
-  /* 用颜色（透明背景）表达激活态，不改变 font-weight，避免文字宽度跳变 */
-  box-shadow: inset 2px 0 0 var(--primary-deep);
-}
-.outline-item:focus-visible {
-  outline: 2px solid rgba(37, 99, 235, 0.34);
-  outline-offset: 0;
-}
-.outline-item[data-level="1"] { padding-left: 8px; font-weight: 700; }
-.outline-item[data-level="2"] { padding-left: 16px; }
-.outline-item[data-level="3"] { padding-left: 24px; }
-.outline-item[data-level="4"] { padding-left: 32px; color: var(--text-muted); }
-.outline-item[data-level="5"] { padding-left: 40px; color: var(--text-muted); }
-.outline-item[data-level="6"] { padding-left: 48px; color: var(--text-muted); }
-
 .editor-surface {
   position: relative;
   z-index: 1;
@@ -768,11 +767,16 @@ body.is-reordering-projects * {
 .source-view {
   position: relative;
   z-index: 1;
+  --document-table-border: color-mix(in srgb, var(--chrome-border-strong, var(--border-strong)) 78%, transparent);
+  --document-table-surface: color-mix(in srgb, var(--chrome-canvas, var(--bg)) 88%, transparent);
+  /* 表头属于文档内容，不应借用可能接近白色的侧栏材质。 */
+  --document-table-header: rgba(23, 32, 51, 0.1);
+  --document-table-stripe: color-mix(in srgb, var(--chrome-commandbar, var(--surface)) 20%, transparent);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
   transform: translateZ(0);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -781,7 +785,11 @@ body.is-reordering-projects * {
     rgba(255, 255, 255, var(--content-surface-opacity));
 }
 .source-view[hidden] { display: none !important; }
+html[data-effective-theme='dark'] .source-view {
+  --document-table-header: rgba(255, 255, 255, 0.1);
+}
 .source-view-content {
+  box-sizing: border-box;
   min-height: 100%;
   padding: 18px 22px 40px;
   color: var(--editor-text);
@@ -807,64 +815,281 @@ body.is-reordering-projects * {
   width: 100%;
   margin: 12px 0 18px;
   border-collapse: collapse;
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--document-table-surface);
+}
+.source-view-content table.source-table--word-grid {
+  table-layout: fixed;
 }
 .source-view-content th,
 .source-view-content td {
-  border: 1px solid rgba(71, 85, 105, 0.18);
-  padding: 8px 10px;
+  border: 1px solid var(--document-table-border);
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--editor-text);
+  line-height: 1.5;
   text-align: left;
   vertical-align: top;
 }
+.source-view-content th > p:first-child,
+.source-view-content td > p:first-child {
+  margin-top: 0;
+}
+.source-view-content th > p:last-child,
+.source-view-content td > p:last-child {
+  margin-bottom: 0;
+}
+.source-view-content table.source-table--word-grid th,
+.source-view-content table.source-table--word-grid td {
+  overflow-wrap: anywhere;
+}
+.source-view:not([data-source-kind='xlsx']) .source-view-content tr {
+  height: auto !important;
+  min-height: 0 !important;
+}
+.source-view:not([data-source-kind='xlsx']) .source-view-content th,
+.source-view:not([data-source-kind='xlsx']) .source-view-content td {
+  height: auto !important;
+  min-height: 0 !important;
+  padding-block: 5px !important;
+  line-height: 1.4 !important;
+  vertical-align: top !important;
+}
 .source-view-content th {
-  background: rgba(241, 245, 249, 0.9);
+  /* Word may carry its own near-white header fill; the reader theme owns this layer. */
+  background: var(--document-table-header) !important;
   font-weight: 700;
+}
+.source-view-content table tr:first-child > td {
+  /* 部分 Word 解析结果不标记 <th>；与兼容解析器约定一致，将首行作为表头。 */
+  background: var(--document-table-header) !important;
+  font-weight: 700;
+}
+.source-view-content tr:nth-child(even) td {
+  background: var(--document-table-stripe);
 }
 .source-view-content .source-table-wrap {
   overflow: auto;
   margin: 8px 0 18px;
+  border: 1px solid var(--document-table-border);
   border-radius: 8px;
-  box-shadow: inset 0 0 0 1px rgba(71, 85, 105, 0.08);
+  background: var(--document-table-surface);
+  box-shadow: 0 8px 24px rgba(30, 41, 59, 0.035);
+}
+.source-view-content .source-table-wrap > table {
+  margin: 0;
+}
+
+/*
+ * Excel 原文阅读模式
+ *
+ * 表格信息密度不应跟编辑器的 70%–180% 缩放等比暴涨；这里仍响应
+ * 用户缩放，但把阅读字号约束在 12.5–14.5px。表头、隔行色与悬停色全部
+ * 从当前工作区材质取色，避免纸张/羊皮纸/网格背景上出现突兀白块。
+ */
+.source-view[data-source-kind='xlsx'] {
+  --sheet-border: color-mix(in srgb, var(--chrome-border-strong, var(--border-strong)) 78%, transparent);
+  --sheet-surface: color-mix(in srgb, var(--chrome-canvas, var(--bg)) 88%, transparent);
+  --sheet-header: var(--document-table-header);
+  --sheet-stripe: color-mix(in srgb, var(--chrome-commandbar, var(--surface)) 24%, transparent);
+  --sheet-hover: color-mix(in srgb, var(--primary) 8%, var(--chrome-canvas, var(--bg)) 92%);
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content {
+  width: 100%;
+  padding: clamp(22px, 4vw, 36px) clamp(20px, 5vw, 48px) 48px;
+  font-size: clamp(12.5px, calc(8.5px * var(--content-scale)), 14.5px);
+  line-height: 1.5;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content h2 {
+  margin: 0 0 18px;
+  color: var(--editor-text);
+  font-size: clamp(21px, calc(15px * var(--content-scale)), 26px);
+  font-weight: 720;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.source-view[data-source-kind='xlsx'] .source-table-wrap {
+  margin: 0 0 32px;
+  overflow: auto;
+  border: 1px solid var(--sheet-border);
+  border-radius: 12px;
+  background: var(--sheet-surface);
+  box-shadow: 0 8px 24px rgba(30, 41, 59, 0.045);
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content table {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: transparent;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content th,
+.source-view[data-source-kind='xlsx'] .source-view-content td {
+  min-width: 96px;
+  max-width: 280px;
+  padding: 9px 12px;
+  border: 0;
+  border-right: 1px solid var(--sheet-border);
+  border-bottom: 1px solid var(--sheet-border);
+  background: transparent;
+  color: var(--editor-text);
+  font: inherit;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content th *,
+.source-view[data-source-kind='xlsx'] .source-view-content td * {
+  margin-block: 0;
+  white-space: nowrap !important;
+  word-break: keep-all !important;
+  overflow-wrap: normal !important;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content tr > :last-child {
+  border-right: 0;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content tr:last-child > td {
+  border-bottom: 0;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--sheet-header);
+  font-size: 0.94em;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: inset 0 -1px 0 var(--sheet-border);
+}
+
+/* 部分兼容解析器不会输出 <th>，仍把工作表首行当作表头处理。 */
+.source-view[data-source-kind='xlsx'] .source-view-content table > tbody > tr:first-child > td,
+.source-view[data-source-kind='xlsx'] .source-view-content table > tr:first-child > td {
+  background: var(--sheet-header);
+  font-weight: 700;
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content tr:nth-child(even) td {
+  background: var(--sheet-stripe);
+}
+
+.source-view[data-source-kind='xlsx'] .source-view-content tr:hover td {
+  background: var(--sheet-hover);
+}
+
+@container editor-pane (max-width: 760px) {
+  .source-view[data-source-kind='xlsx'] .source-view-content {
+    padding-inline: 16px;
+  }
+
+  .source-view[data-source-kind='xlsx'] .source-view-content th,
+  .source-view[data-source-kind='xlsx'] .source-view-content td {
+    min-width: 88px;
+    padding: 8px 10px;
+  }
 }
 .source-view-content .source-empty {
   color: var(--text-muted);
   font-style: italic;
 }
 .source-view-content a { color: var(--primary-deep); }
+/* Word 导入图片：限宽 + 异步解码，避免大图撑爆/卡滚动 */
+.source-view-content img.source-embedded-image,
+.source-view-content img {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: 70vh;
+  width: auto;
+  height: auto;
+  min-height: 200px;
+  margin: 10px 0;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(241, 245, 249, 0.65);
+  /* 不用 content-visibility：大图异步加载时易导致滚动位置跳变 */
+}
+.source-view-content img[src^="data:"],
+.source-view-content img[src^="blob:"] {
+  min-height: 0;
+}
+.source-view-content img.is-image-loading,
+#preview img.is-image-loading {
+  min-width: 96px;
+  min-height: 64px;
+  opacity: 0.55;
+  background: linear-gradient(100deg, rgba(226, 232, 240, 0.75) 25%, rgba(248, 250, 252, 0.95) 45%, rgba(226, 232, 240, 0.75) 65%);
+  background-size: 220% 100%;
+  animation: document-image-loading 1.2s ease-in-out infinite;
+}
+@keyframes document-image-loading {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+.source-view-content .source-image-missing {
+  display: inline-block;
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+/* 预览区图片：限宽 + 未加载前占位，避免滚动高度暴涨/滑条飞走 */
+#preview img {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: 70vh;
+  width: auto;
+  height: auto;
+  min-height: 200px;
+  margin: 10px 0;
+  object-fit: contain;
+  background: rgba(241, 245, 249, 0.55);
+  border-radius: 6px;
+}
+#preview img[src^="data:"],
+#preview img[src^="blob:"] {
+  min-height: 0;
+}
 
 /* Office 原文态：同一输入区静默换成只读原文，隐藏 Markdown 编辑控件 */
-.editor-panel.is-source-mode .editor-format-toolbar,
-.editor-panel.is-source-mode #outline-toggle-btn,
-.editor-panel.is-source-mode #find-open-btn,
-.editor-panel.is-source-mode [data-quick-action="paste-editor"],
-.editor-panel.is-source-mode .editor-surface,
-.editor-panel.is-source-mode #outline-panel,
-.editor-panel.is-source-mode #find-replace-bar,
-.editor-panel.is-source-mode #input-empty-state {
+.panel.editor-panel.is-source-mode .editor-format-toolbar,
+.panel.editor-panel.is-source-mode .editor-surface,
+.panel.editor-panel.is-source-mode #find-replace-bar,
+.panel.editor-panel.is-source-mode #input-empty-state {
   display: none !important;
 }
-.editor-panel.is-source-mode #source-view,
-.editor-panel.is-source-mode #source-view[hidden] {
+/* Word/Excel 原文必须可滚动占满编辑列 */
+.panel.editor-panel.is-source-mode #source-view,
+.panel.editor-panel.is-source-mode #source-view[hidden] {
   display: block !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: auto !important;
 }
-.editor-panel.is-source-mode #source-type-badge,
-.editor-panel.is-source-mode #source-type-badge[hidden] {
+.panel.editor-panel.is-source-mode .editor-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.panel.editor-panel.is-source-mode #source-type-badge,
+.panel.editor-panel.is-source-mode #source-type-badge[hidden] {
   display: inline-flex !important;
 }
-.editor-panel.is-source-mode #convert-to-md-btn,
-.editor-panel.is-source-mode #convert-to-md-btn[hidden] {
-  display: inline-flex !important;
-}
-.editor-panel:not(.is-source-mode) #convert-to-md-btn {
-  display: none !important;
-}
-
-.pane-primary-btn {
-  background: rgba(37, 99, 235, 0.12) !important;
-  color: var(--primary-deep) !important;
-}
-.pane-primary-btn:hover {
-  background: rgba(37, 99, 235, 0.18) !important;
+/* Office 原文态：源码表面应显示原文 HTML（不是空预览） */
+.workspace.main-editor .panel.editor-panel.is-source-mode #source-view {
+  display: block !important;
 }
 
 /* 旧 overlay 保留节点兼容，不再绘制 */
@@ -1063,7 +1288,7 @@ body.is-reordering-projects * {
   pointer-events: none;
   transition: opacity 160ms ease, visibility 160ms;
 }
-.editor-panel.is-editor-empty:not(.is-file-drag-over) .input-empty-state {
+.content-stage-body:not(.is-file-drag-over) .editor-panel.is-editor-empty .input-empty-state {
   opacity: 1;
   visibility: visible;
 }
@@ -1079,6 +1304,11 @@ body.is-reordering-projects * {
 .input-empty-icon svg { width: 32px; height: 32px; }
 .input-empty-state strong { font-size: 16px; font-weight: 700; }
 .input-empty-formats { color: var(--text-muted); font-size: 12px; }
+.input-empty-engine {
+  color: var(--primary-deep);
+  font-size: 11px;
+  font-weight: 650;
+}
 .input-empty-browse-line {
   display: inline-flex;
   align-items: center;
@@ -1125,7 +1355,7 @@ body.is-reordering-projects * {
   transform: scale(0.985);
   transition: opacity 160ms ease, transform 160ms ease, visibility 160ms;
 }
-.editor-panel.is-file-drag-over .input-drop-overlay {
+.content-stage-body.is-file-drag-over .input-drop-overlay {
   opacity: 1;
   visibility: visible;
   transform: scale(1);
@@ -1143,7 +1373,7 @@ body.is-reordering-projects * {
 .input-drop-icon svg { width: 23px; height: 23px; }
 .input-drop-overlay strong { font-size: 16px; font-weight: 700; }
 .input-drop-overlay > span:last-child { color: var(--text-muted); font-size: 12px; }
-.editor-panel.is-file-drag-invalid .input-drop-overlay {
+.content-stage-body.is-file-drag-invalid .input-drop-overlay {
   border-color: rgba(220, 38, 38, 0.58);
   background: rgba(254, 242, 242, 0.95);
   color: var(--danger);
@@ -1157,6 +1387,7 @@ body.is-reordering-projects * {
 #preview {
   position: relative;
   z-index: 1;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   /* 不用 content-visibility / 少用 transform，减少 WebView 滚动合成抖动 */
@@ -1183,6 +1414,19 @@ body.is-reordering-projects * {
   font-kerning: none;
   font-variant-ligatures: none;
 }
+/* 性能模式可以关闭合成特效，但不能让文件大小改变用户选择的背景。 */
+html[data-background-material='custom'] #preview.is-medium-doc,
+html[data-background-material='custom'] #preview.is-large-doc {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 253, 0.12), rgba(244, 247, 244, 0.06)),
+    var(--wallpaper-reading-surface);
+}
+html[data-effective-theme='dark'][data-background-material='custom'] #preview.is-medium-doc,
+html[data-effective-theme='dark'][data-background-material='custom'] #preview.is-large-doc {
+  background:
+    linear-gradient(180deg, rgba(41, 45, 48, 0.12), rgba(14, 16, 18, 0.08)),
+    var(--wallpaper-reading-surface);
+}
 #preview .preview-virtual-spacer {
   width: 100%;
   pointer-events: none;
@@ -1208,12 +1452,33 @@ body.is-reordering-projects * {
   max-height: min(60vh, 560px);
 }
 #preview h1, #preview h2, #preview h3 { color: var(--preview-text); line-height: 1.3; }
-#preview img { max-width: 100%; height: auto; }
+/* 详细规则见上方 #preview img（含 min-height 占位） */
 #preview table { width: 100%; border-collapse: collapse; margin: 12px 0; }
 #preview th, #preview td { border: 1px solid rgba(86, 67, 44, 0.2); padding: 8px 10px; cursor: text; }
-#preview th { background: rgba(245, 242, 238, var(--panel-opacity)); }
+#preview th { background: rgba(23, 32, 51, 0.1); }
+html[data-effective-theme='dark'] #preview th { background: rgba(255, 255, 255, 0.1); }
 #preview .preview-table-editor { position: relative; margin: 12px 0; padding: 0 18px 18px 0; }
 #preview .preview-table-editor table { margin: 0; }
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid {
+  table-layout: fixed;
+}
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid th,
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid td {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 5px 8px !important;
+  line-height: 1.4 !important;
+  vertical-align: top !important;
+  overflow-wrap: anywhere;
+}
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid th > p:first-child,
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid td > p:first-child {
+  margin-top: 0;
+}
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid th > p:last-child,
+#preview .preview-table-editor.is-readonly-table table.source-table--word-grid td > p:last-child {
+  margin-bottom: 0;
+}
 #preview th[contenteditable='plaintext-only'],
 #preview td[contenteditable='plaintext-only'] { transition: background 140ms ease, box-shadow 140ms ease; }
 #preview th[contenteditable='plaintext-only']:hover,

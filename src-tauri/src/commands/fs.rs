@@ -1,12 +1,26 @@
 //! 本机文件读写与工作区路径操作。
 
+use atomic_write_file::AtomicWriteFile;
 use serde::Serialize;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::ipc::Response;
 
 static WINDOW_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// 在目标文件所在目录写入临时文件，完整落盘后再原子替换目标。
+/// 写入、同步或提交任一步失败时，旧文件保持不变。
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file =
+        AtomicWriteFile::open(path).map_err(|e| format!("创建原子写入临时文件失败：{e}"))?;
+    file.write_all(bytes)
+        .map_err(|e| format!("写入临时文件失败：{e}"))?;
+    file.sync_all()
+        .map_err(|e| format!("同步临时文件失败：{e}"))?;
+    file.commit().map_err(|e| format!("替换目标文件失败：{e}"))
+}
 
 /// 读取文本文件（用于 .md / .html）
 #[tauri::command]
@@ -24,13 +38,19 @@ pub fn read_file_bytes(path: String) -> Result<Response, String> {
 /// 写入文本文件
 #[tauri::command]
 pub fn write_text_file(path: String, content: String) -> Result<(), String> {
-    fs::write(&path, content).map_err(|e| format!("写入文件失败：{e}"))
+    atomic_write(Path::new(&path), content.as_bytes())
 }
 
 /// 写入二进制文件（用于导出 .docx）
 #[tauri::command]
 pub fn write_file_bytes(path: String, bytes: Vec<u8>) -> Result<(), String> {
-    fs::write(&path, bytes).map_err(|e| format!("写入文件失败：{e}"))
+    atomic_write(Path::new(&path), &bytes)
+}
+
+/// 递归创建目录（含所有父级）。用于保存 .md 时建 images 子目录。
+#[tauri::command]
+pub fn ensure_dir(path: String) -> Result<(), String> {
+    fs::create_dir_all(&path).map_err(|e| format!("创建目录失败：{e}"))
 }
 
 #[derive(Serialize)]
@@ -89,19 +109,14 @@ pub fn create_workspace_folder(parent: String, name: String) -> Result<String, S
     Ok(path.to_string_lossy().to_string())
 }
 
-/// 删除本地文件或文件夹（文件夹递归删除）。前端需二次确认。
+/// 把本地文件或文件夹移入系统回收站。失败时绝不降级为永久删除。
 #[tauri::command]
 pub fn delete_path(path: String) -> Result<(), String> {
     let target = Path::new(&path);
     if !target.exists() {
         return Err("目标不存在".into());
     }
-    if target.is_dir() {
-        fs::remove_dir_all(target).map_err(|e| format!("删除文件夹失败：{e}"))?;
-    } else {
-        fs::remove_file(target).map_err(|e| format!("删除文件失败：{e}"))?;
-    }
-    Ok(())
+    trash::delete(target).map_err(|e| format!("移入系统回收站失败：{e}"))
 }
 
 /// 重命名本地文件或文件夹（仅改名称，不移动目录）。
@@ -159,4 +174,36 @@ pub fn new_window(app: tauri::AppHandle) -> Result<(), String> {
         .build()
         .map(|_| ())
         .map_err(|e| format!("新建窗口失败：{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::atomic_write;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+    fn test_path(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "markflow-fs-{}-{}-{name}",
+            std::process::id(),
+            TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    #[test]
+    fn atomic_write_creates_and_replaces_file() {
+        let path = test_path("atomic.md");
+        atomic_write(&path, b"first").expect("create atomically");
+        assert_eq!(fs::read(&path).expect("read first"), b"first");
+
+        atomic_write(&path, b"second version").expect("replace atomically");
+        assert_eq!(
+            fs::read(&path).expect("read replacement"),
+            b"second version"
+        );
+
+        fs::remove_file(path).expect("cleanup test file");
+    }
 }

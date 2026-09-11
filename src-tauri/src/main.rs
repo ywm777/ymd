@@ -2,16 +2,17 @@
 // 开发时日志仍可通过 `npm run tauri -- dev` 的终端或调试器查看。
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-mod commands;
-mod jobs;
-mod platform;
-mod window_geometry;
-
-use commands::shell::{file_path_from_args, focus_main_window};
+use markflow::commands;
+use markflow::commands::shell::{file_path_from_args, focus_main_window};
+use markflow::jobs;
+use markflow::window_geometry::{self, apply_window_geometry_before_show};
 use tauri::{Emitter, Manager};
-use window_geometry::apply_window_geometry_before_show;
 
 fn main() {
+    if let Some(exit_code) = markflow::worker::run_from_process_args() {
+        std::process::exit(exit_code);
+    }
+
     tauri::Builder::default()
         // 必须最先注册：二次启动立刻杀掉新进程，并通知已有实例
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -39,6 +40,7 @@ fn main() {
             commands::fs::read_file_bytes,
             commands::fs::write_text_file,
             commands::fs::write_file_bytes,
+            commands::fs::ensure_dir,
             commands::fs::read_directory,
             commands::fs::create_workspace_file,
             commands::fs::create_workspace_folder,
@@ -51,8 +53,12 @@ fn main() {
             commands::shell::reveal_in_explorer,
             commands::shell::get_launch_file,
             commands::shell::register_md_handler,
+            commands::shell::md_handler_status,
             commands::shell::open_default_apps_settings,
             commands::shell::open_url,
+            // about / support
+            commands::support::support_info,
+            commands::support::open_support_target,
             // window
             window_geometry::save_window_geometry,
             // jobs
@@ -62,11 +68,16 @@ fn main() {
             commands::analyze::analyze_outline,
             commands::analyze::analyze_search,
             // convert
+            commands::anydoc_import::document_to_markdown,
+            commands::anydoc_import::document_image_previews,
             commands::convert::xlsx_to_markdown,
+            commands::convert::xlsx_preview_image,
             commands::convert::markdown_to_html_document,
             commands::convert::markdown_to_docx,
             commands::convert::markdown_to_docx_bytes_cmd,
             commands::docx_import::docx_to_source_and_markdown,
+            commands::docx_import::docx_preview_image,
+            commands::docx_import::docx_all_preview_images,
         ])
         .run(tauri::generate_context!())
         .expect("运行 MarkFlow 时出错");

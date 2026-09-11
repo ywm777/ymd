@@ -10,6 +10,7 @@ import { setupActionBindings } from './app/action-bindings'
 import { setupCustomWindowControls as mountWindowChrome } from './features/window-chrome/controls'
 import { restoreWindowGeometry } from './features/window-chrome/geometry'
 import { ensureHighlightLanguages } from './lib/code-highlight'
+import { loadGeneralPrefs } from './core/app-prefs'
 
 /** 窗口默认 visible:false；Rust setup 已在 show 前恢复尺寸。前端再 show/focus 兜底。 */
 async function revealWindow() {
@@ -62,14 +63,16 @@ try {
     workspaceTreeCtl,
     setStatus,
     showToast,
+    requestWindowClose,
     setupAll,
   } = app
 
   appearanceCtl.applyAppearance(appearanceCtl.getSettings())
-  mountWindowChrome({ windowTitlebar: dom.windowTitlebar, windowMaximizeBtn: dom.windowMaximizeBtn })
+  mountWindowChrome(
+    { windowTitlebar: dom.windowTitlebar, windowMaximizeBtn: dom.windowMaximizeBtn },
+    { beforeClose: requestWindowClose },
+  )
   session.setupTitleEditing()
-  session.setupOutputView()
-  session.setupConvertButton()
   setupExternalLinks({ showToast })
   setupActionBindings({
     inputEmptyBrowseBtn: dom.inputEmptyBrowseBtn,
@@ -118,7 +121,9 @@ try {
   requestAnimationFrame(() => {
     markAppReady()
   })
-  void workspaceTreeCtl.restoreActiveProject().then(() => session.initLaunchOrSession())
+  void workspaceTreeCtl.restoreActiveProject().then(() => session.initLaunchOrSession({
+    restoreSession: loadGeneralPrefs().restoreLastSession,
+  }))
 } catch (err) {
   markBootFailed(err)
 }
