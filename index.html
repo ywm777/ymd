@@ -22,7 +22,7 @@
         visibility: hidden !important;
       }
       html:not(.app-ready):not(.boot-failed)::before {
-        content: 'MarkFlow';
+        content: '阅然';
         position: fixed;
         inset: 0;
         display: grid;
@@ -68,7 +68,7 @@
     </style>
     <!-- 样式兜底：main 模块 import 失败时仍尽量有完整皮肤 -->
     <link rel="stylesheet" href="/src/style.css" />
-    <title>MarkFlow 文档转换工作台</title>
+    <title>阅然 文档转换工作台</title>
     <!-- 开发态若 Vite 未起来 / 模块加载失败：数秒后给出明确提示，避免一直「正在加载」 -->
     <script>
       setTimeout(function () {
@@ -94,6 +94,10 @@
           <input id="window-document-title-input" class="window-document-title-input" type="text" maxlength="120" aria-label="编辑文档名称" data-no-window-drag hidden />
         </div>
         <div class="topbar">
+        <div class="window-brand">
+          <i class="ph ph-file-md" aria-hidden="true"></i>
+          <span>阅然</span>
+        </div>
         <nav class="actions" aria-label="文件与转换操作">
           <button id="file-tree-toggle-btn" class="file-tree-toggle-btn" type="button" aria-controls="file-tree-panel" aria-expanded="true" title="收起文件树">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM9 4v16M12 9h5M12 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -132,8 +136,8 @@
               <button class="document-import-item" data-file="import-document" data-convert role="menuitem" title="在本地解析 Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 或 CSV">
                 <span>多格式导入</span>
               </button>
-              <button data-file="docx-to-md" data-convert role="menuitem" title="使用 MarkFlow 兼容解析器">Word 专用导入（兼容）</button>
-              <button data-file="xlsx-to-md" data-convert role="menuitem" title="使用 MarkFlow 兼容解析器">Excel 专用导入（兼容）</button>
+              <button data-file="docx-to-md" data-convert role="menuitem" title="使用 阅然 兼容解析器">Word 专用导入（兼容）</button>
+              <button data-file="xlsx-to-md" data-convert role="menuitem" title="使用 阅然 兼容解析器">Excel 专用导入（兼容）</button>
               <button data-file="md-to-docx" data-convert role="menuitem" title="选择 md 文件并导出为 Word">MD 转 Word</button>
               <button data-file="export-html" data-convert role="menuitem" title="选择 md 文件并导出为 HTML">导出 HTML</button>
             </div>
@@ -185,6 +189,10 @@
           <!-- 唯一工具栏：左格式 · 右视图切换+功能；视图钮固定在功能组左侧，不跳位 -->
           <div class="content-stage-header panel-header" id="content-stage-header">
             <span id="source-type-badge" class="source-type-badge" hidden>Word</span>
+            <button type="button" id="open-original-btn" class="pane-action-btn open-original-btn"
+              aria-label="打开原件" title="用系统默认应用打开原文件" hidden>
+              <i class="ph ph-arrow-square-out" aria-hidden="true"></i><span>打开原件</span>
+            </button>
             <div class="content-stage-format" id="content-stage-format">
               <button type="button" class="pane-action-btn pane-clear-btn" data-quick-action="clear-editor" title="清空输入内容（可按 Ctrl+Z 撤销）">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -209,31 +217,13 @@
               </div>
             </div>
             <span class="content-stage-header-spacer" aria-hidden="true"></span>
-            <button
-              type="button"
-              id="surface-toggle"
-              class="output-view-toggle"
-              data-view="preview"
-              aria-pressed="false"
-              aria-label="单区视图：当前为预览，点击切换至源码"
-              title="切换至源码"
-            >
-              <span class="output-view-state output-view-state-preview" aria-hidden="true">
-                <span class="output-view-label">预览</span>
-                <span class="output-view-icon">
-                  <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                </span>
-              </span>
-              <span class="output-view-state output-view-state-source" aria-hidden="true">
-                <span class="output-view-icon">
-                  <svg viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </span>
-                <span class="output-view-label">源码</span>
-              </span>
-            </button>
+            <div id="surface-toggle" class="surface-switch" role="group" aria-label="文档视图">
+              <button type="button" id="surface-editor-btn" aria-pressed="false" aria-controls="editor-panel">源码</button>
+              <button type="button" id="surface-preview-btn" aria-pressed="true" aria-controls="preview-panel"><span>预览</span></button>
+            </div>
             <div class="pane-action-group" role="group" aria-label="文档操作">
               <div class="pane-menu-wrap">
-                <button type="button" id="quick-export-btn" class="pane-action-btn" data-convert aria-controls="quick-export-menu" aria-haspopup="menu" aria-expanded="false" title="选择导出格式">
+                <button type="button" id="quick-export-btn" class="pane-action-btn" data-convert aria-controls="quick-export-menu" aria-haspopup="menu" aria-expanded="false" aria-label="导出" title="选择导出格式">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M8 14l4-4 4 4M5 7V4h14v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   <span>导出</span>
                   <svg class="pane-action-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -253,15 +243,15 @@
                   </button>
                 </div>
               </div>
-              <button type="button" class="pane-action-btn" id="find-open-btn" aria-controls="find-replace-bar" aria-expanded="false" title="查找 (Ctrl+F)">
+              <button type="button" class="pane-action-btn" id="find-open-btn" aria-controls="find-replace-bar" aria-expanded="false" aria-label="查找" title="查找 (Ctrl+F)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm10 2-5.2-5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 <span>查找</span>
               </button>
-              <button type="button" class="pane-action-btn" data-quick-action="paste-editor" title="粘贴到当前光标位置">
+              <button type="button" class="pane-action-btn" data-quick-action="paste-editor" aria-label="粘贴" title="粘贴到当前光标位置">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h6M9 4h6v3H9zM8 6H6v14h12V6h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span>粘贴</span>
               </button>
-              <button type="button" class="pane-action-btn" data-quick-action="copy-preview" title="复制当前输出的纯文本内容">
+              <button type="button" class="pane-action-btn" data-quick-action="copy-preview" aria-label="复制" title="复制当前输出的纯文本内容">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h10v11H8zM5 5h10v3M5 5v11h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
                 <span>复制</span>
               </button>
@@ -312,15 +302,6 @@
                   <div id="find-highlight-layer" class="find-highlight-layer" aria-hidden="true"></div>
                 <div id="editor" class="cm-host" spellcheck="false" aria-label="Markdown 内容输入区，支持拖入 Markdown、Office、PDF、RTF、EPUB 和 CSV 文件"></div>
                 </div>
-                <div id="input-empty-state" class="input-empty-state" aria-hidden="true">
-                  <span class="input-empty-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4M5 17v3h14v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  </span>
-                  <strong>拖放文件到此处</strong>
-                  <span class="input-empty-formats">支持 Markdown、Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 和 CSV</span>
-                  <span class="input-empty-engine">文档仅在本机处理，不会上传</span>
-                  <span class="input-empty-browse-line">或 <button type="button" id="input-empty-browse-btn" class="input-empty-browse-btn">选择文件</button></span>
-                </div>
               </div>
             </div>
           </div>
@@ -330,6 +311,14 @@
           <div id="preview" aria-label="Markdown 渲染输出"></div>
           <pre id="raw-output" hidden tabindex="0" aria-label="转换后的 Markdown 原始文本"></pre>
         </article>
+        <div id="input-empty-state" class="input-empty-state" aria-hidden="true">
+          <span class="input-empty-icon" aria-hidden="true"><i class="ph ph-file-text"></i></span>
+          <strong>打开文档</strong>
+          <span class="input-empty-formats">拖入 Markdown、Word、Excel、PPT、PDF 等本地文件</span>
+          <button type="button" id="input-empty-browse-btn" class="input-empty-browse-btn">
+            <i class="ph ph-folder-open" aria-hidden="true"></i><span>选择文件</span>
+          </button>
+        </div>
         <!-- 拖放反馈层：挂在常驻 content-stage-body 内，预览/编辑两态都能提示 -->
         <div id="input-drop-overlay" class="input-drop-overlay" role="status" aria-live="polite" aria-hidden="true">
           <span class="input-drop-icon" aria-hidden="true">
@@ -377,15 +366,15 @@
           <div class="settings-scroll">
             <section class="settings-page" data-settings-panel="general" aria-labelledby="settings-general-title" hidden>
               <header class="settings-page-header">
-                <p class="settings-eyebrow">MarkFlow</p>
+                <p class="settings-eyebrow">阅然</p>
                 <h2 id="settings-general-title">常规</h2>
                 <p>控制启动、保存与工作区行为。</p>
               </header>
               <div class="settings-section settings-group-section">
                 <h3>启动</h3>
-                <p class="settings-section-note">决定每次打开 MarkFlow 时从哪里继续。</p>
+                <p class="settings-section-note">决定每次打开 阅然 时从哪里继续。</p>
                 <div class="settings-control-row">
-                  <span><strong id="restore-session-label">启动时恢复上次会话</strong><small>直接启动 MarkFlow 时恢复上次文档；通过双击文件启动时始终优先打开该文件。</small></span>
+                  <span><strong id="restore-session-label">启动时恢复上次会话</strong><small>直接启动 阅然 时恢复上次文档；通过双击文件启动时始终优先打开该文件。</small></span>
                   <button type="button" id="restore-session-toggle" class="settings-switch" role="switch" aria-checked="true" aria-labelledby="restore-session-label restore-session-value"><span class="settings-switch-track"><span></span></span><span id="restore-session-value" class="sr-only">开启</span></button>
                 </div>
               </div>
@@ -512,7 +501,7 @@
                     <img id="appearance-preview-custom-image" alt="" hidden />
                     <video id="appearance-preview-custom-video" muted loop playsinline hidden></video>
                     <div class="appearance-preview-window">
-                      <div class="appearance-preview-toolbar"><i class="ph ph-sidebar-simple"></i><span>MarkFlow</span><i class="ph ph-gear-six"></i></div>
+                      <div class="appearance-preview-toolbar"><i class="ph ph-sidebar-simple"></i><span>阅然</span><i class="ph ph-gear-six"></i></div>
                       <div class="appearance-preview-body">
                         <div class="appearance-preview-sidebar"><strong>项目</strong><span>工作笔记.md</span><span>产品方案.docx</span></div>
                         <div class="appearance-preview-document"><small>MARKDOWN</small><strong>让内容自然流动</strong><p>背景、面板与文字会作为一个整体实时变化。</p><code>专注阅读，也保留个性。</code></div>
@@ -570,7 +559,7 @@
             <section class="settings-page" data-settings-panel="import" aria-labelledby="settings-import-title" hidden>
               <header class="settings-page-header"><p class="settings-eyebrow">Office 与图片</p><h2 id="settings-import-title">导入</h2><p>决定导入文档时如何处理原始图片。</p></header>
               <div class="settings-section"><h3>浏览行为</h3><div class="settings-row settings-static-row"><div><strong>Office 与 PDF 只读浏览</strong><span>浏览 Word、Excel、PowerPoint 或 PDF 时不会要求保存；只有编辑真实 Markdown 草稿时才启用离开保护。</span></div><span class="settings-state-pill"><i class="ph ph-eye" aria-hidden="true"></i>始终</span></div></div>
-              <div class="settings-section"><h3>Word 图片</h3><div class="settings-control-row"><span><strong id="save-word-images-label">额外保存原图到本地</strong><small>预览始终使用压缩 Base64；开启后再把高清原图保存到“文档名_images”文件夹。</small></span><button type="button" id="save-word-images-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="save-word-images-label save-word-images-value"><span class="settings-switch-track"><span></span></span><span id="save-word-images-value" class="sr-only">关闭</span></button></div><div class="settings-info-card"><i class="ph ph-info" aria-hidden="true"></i><p><strong>有 200 多张图片也不用手动复制。</strong>关闭时不落盘；开启时由 MarkFlow 一次性自动保存并维护引用。</p></div></div>
+              <div class="settings-section"><h3>Word 图片</h3><div class="settings-control-row"><span><strong id="save-word-images-label">额外保存原图到本地</strong><small>预览始终使用压缩 Base64；开启后再把高清原图保存到“文档名_images”文件夹。</small></span><button type="button" id="save-word-images-toggle" class="settings-switch" role="switch" aria-checked="false" aria-labelledby="save-word-images-label save-word-images-value"><span class="settings-switch-track"><span></span></span><span id="save-word-images-value" class="sr-only">关闭</span></button></div><div class="settings-info-card"><i class="ph ph-info" aria-hidden="true"></i><p><strong>有 200 多张图片也不用手动复制。</strong>关闭时不落盘；开启时由 阅然 一次性自动保存并维护引用。</p></div></div>
             </section>
 
             <section class="settings-page" data-settings-panel="export" aria-labelledby="settings-export-title" hidden>
@@ -584,29 +573,29 @@
             </section>
 
             <section class="settings-page" data-settings-panel="associations" aria-labelledby="settings-associations-title" hidden>
-              <header class="settings-page-header"><p class="settings-eyebrow">Windows</p><h2 id="settings-associations-title">文件关联</h2><p>让 MarkFlow 出现在 Markdown 的打开方式与新建菜单中。</p></header>
+              <header class="settings-page-header"><p class="settings-eyebrow">Windows</p><h2 id="settings-associations-title">文件关联</h2><p>让 阅然 出现在 Markdown 的打开方式与新建菜单中。</p></header>
               <div class="settings-section"><h3>.md 文件</h3><div class="settings-action-card"><i class="ph ph-file-md" aria-hidden="true"></i><div><strong>启用 Markdown 打开方式</strong><span>注册到当前 Windows 用户，无需管理员权限。</span></div><div class="settings-action-controls"><span id="md-handler-status" class="settings-association-status" role="status">正在检查…</span><button type="button" class="settings-primary-btn" data-setting="open-with">启用</button></div></div><div class="settings-action-card"><i class="ph ph-app-window" aria-hidden="true"></i><div><strong>设为默认 Markdown 程序</strong><span>打开系统默认应用页面，由你完成最终确认。</span></div><button type="button" class="settings-secondary-btn" data-setting="default-app">打开系统设置</button></div></div>
             </section>
 
             <section class="settings-page" data-settings-panel="advanced" aria-labelledby="settings-advanced-title" hidden>
               <header class="settings-page-header"><p class="settings-eyebrow">维护</p><h2 id="settings-advanced-title">高级</h2><p>备份偏好、访问支持工具或安全地恢复默认值。</p></header>
-              <div class="settings-section"><h3>设置备份</h3><div class="settings-action-card"><i class="ph ph-download-simple" aria-hidden="true"></i><div><strong>导出设置备份</strong><span>保存常规、外观、编辑器、辅助功能、导入与导出偏好；不包含文档和背景媒体。</span></div><button type="button" id="export-settings-backup-btn" class="settings-secondary-btn">导出备份</button></div><div class="settings-action-card"><i class="ph ph-upload-simple" aria-hidden="true"></i><div><strong>恢复设置备份</strong><span>从 MarkFlow 设置文件恢复偏好，并立即应用到当前窗口。</span></div><button type="button" id="import-settings-backup-btn" class="settings-secondary-btn">选择备份</button><input id="settings-backup-input" type="file" accept="application/json,.json" hidden /></div></div>
+              <div class="settings-section"><h3>设置备份</h3><div class="settings-action-card"><i class="ph ph-download-simple" aria-hidden="true"></i><div><strong>导出设置备份</strong><span>保存常规、外观、编辑器、辅助功能、导入与导出偏好；不包含文档和背景媒体。</span></div><button type="button" id="export-settings-backup-btn" class="settings-secondary-btn">导出备份</button></div><div class="settings-action-card"><i class="ph ph-upload-simple" aria-hidden="true"></i><div><strong>恢复设置备份</strong><span>从 阅然 设置文件恢复偏好，并立即应用到当前窗口。</span></div><button type="button" id="import-settings-backup-btn" class="settings-secondary-btn">选择备份</button><input id="settings-backup-input" type="file" accept="application/json,.json" hidden /></div></div>
               <div class="settings-section"><h3>支持与诊断</h3><div class="settings-action-card"><i class="ph ph-stethoscope" aria-hidden="true"></i><div><strong>本机诊断工具</strong><span>复制环境信息，或打开配置、日志与许可文件。</span></div><button type="button" class="settings-secondary-btn" data-open-settings-page="about">前往“关于”</button></div></div>
               <div class="settings-section"><h3>重置</h3><div class="settings-action-card"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i><div><strong>恢复默认外观</strong><span>重置主题、背景、颜色与界面密度，不会删除文档。</span></div><button type="button" id="reset-appearance-btn" class="settings-secondary-btn" data-reset-appearance>恢复外观</button></div><div class="settings-action-card settings-danger-card"><i class="ph ph-warning-circle" aria-hidden="true"></i><div><strong>恢复全部默认设置</strong><span>重置常规、外观、编辑器、辅助功能、导入和导出偏好；不会删除文档、草稿或项目。</span></div><button type="button" id="reset-all-settings-btn" class="settings-danger-btn">全部重置</button></div></div>
             </section>
 
             <section class="settings-page settings-about-page" data-settings-panel="about" aria-labelledby="settings-about-title" hidden>
-              <header class="settings-page-header"><p class="settings-eyebrow">产品与支持</p><h2 id="settings-about-title">关于 MarkFlow</h2><p>查看版本、运行环境、隐私承诺与本机支持工具。</p></header>
+              <header class="settings-page-header"><p class="settings-eyebrow">产品与支持</p><h2 id="settings-about-title">关于 阅然</h2><p>查看版本、运行环境、隐私承诺与本机支持工具。</p></header>
 
               <div class="about-hero" aria-labelledby="about-product-name">
                 <span class="about-app-mark" aria-hidden="true"><i class="ph ph-file-md"></i></span>
                 <div class="about-hero-copy">
                   <p>本地文档工作台</p>
-                  <h3 id="about-product-name">MarkFlow</h3>
+                  <h3 id="about-product-name">阅然</h3>
                   <span>让 Markdown、Word、Excel 与常见办公文档在一个安静、可靠的工作区中流动。</span>
                   <div class="about-badges" aria-label="产品状态">
                     <span><i class="ph ph-shield-check" aria-hidden="true"></i>本地优先</span>
-                    <span id="about-version-badge">版本 1.1.0</span>
+                    <span id="about-version-badge">版本 1.2.0</span>
                     <span>稳定版</span>
                   </div>
                 </div>
@@ -615,10 +604,24 @@
               <div class="settings-section">
                 <h3>版本与运行环境</h3>
                 <div class="about-meta-grid" aria-label="版本与运行环境">
-                  <div><i class="ph ph-package" aria-hidden="true"></i><span><small>应用版本</small><strong id="about-version">1.1.0</strong></span></div>
+                  <div><i class="ph ph-package" aria-hidden="true"></i><span><small>应用版本</small><strong id="about-version">1.2.0</strong></span></div>
                   <div><i class="ph ph-desktop" aria-hidden="true"></i><span><small>运行平台</small><strong id="about-platform">正在读取…</strong></span></div>
                   <div><i class="ph ph-cpu" aria-hidden="true"></i><span><small>桌面内核</small><strong id="about-runtime">Tauri · Rust</strong></span></div>
                   <div><i class="ph ph-fingerprint" aria-hidden="true"></i><span><small>应用标识</small><strong id="about-identifier">com.exchangemd.app</strong></span></div>
+                </div>
+              </div>
+
+              <div class="settings-section" id="about-update-section" hidden>
+                <h3>软件更新</h3>
+                <div class="settings-action-card about-update-card">
+                  <i class="ph ph-arrow-circle-up" aria-hidden="true"></i>
+                  <div>
+                    <strong>客户端更新</strong>
+                    <span id="about-update-status" role="status">从 GitHub 获取并验证官方更新。</span>
+                    <progress id="about-update-progress" max="100" aria-label="更新下载进度" hidden></progress>
+                    <a href="https://github.com/ywm777/ymd/releases/latest">查看 GitHub Releases</a>
+                  </div>
+                  <button type="button" id="about-update-btn" class="settings-secondary-btn">检查更新</button>
                 </div>
               </div>
 
@@ -642,7 +645,7 @@
                 <h3>隐私与数据</h3>
                 <div class="about-privacy-card">
                   <i class="ph ph-lock-key" aria-hidden="true"></i>
-                  <div><strong>你的文档默认只在本机处理</strong><span>MarkFlow 不要求账户，不会主动上传文档内容、图片或转换结果。诊断信息同样不包含文档正文。</span></div>
+                  <div><strong>你的文档默认只在本机处理</strong><span>阅然 不要求账户，不会主动上传文档内容、图片或转换结果。诊断信息同样不包含文档正文。</span></div>
                   <span class="settings-state-pill"><i class="ph ph-check-circle" aria-hidden="true"></i>本地处理</span>
                 </div>
               </div>
@@ -656,13 +659,13 @@
                   <div><i class="ph ph-files" aria-hidden="true"></i><span><strong>Anydoc 与文档引擎</strong><small>Office 与常见格式转换</small></span></div>
                 </div>
                 <div class="about-license-row">
-                  <div><strong>开放源代码许可</strong><span>MarkFlow 采用 MIT License，并依法保留第三方组件声明。</span></div>
+                  <div><strong>开放源代码许可</strong><span>阅然 采用 MIT License，并依法保留第三方组件声明。</span></div>
                   <div class="settings-inline-actions">
                     <button type="button" id="open-license-btn" class="settings-secondary-btn">MIT License</button>
                     <button type="button" id="open-third-party-btn" class="settings-secondary-btn">第三方声明</button>
                   </div>
                 </div>
-                <p class="about-copyright">© 2026 PanJitao · MarkFlow</p>
+                <p class="about-copyright">© 2026 PanJitao · 阅然</p>
               </div>
             </section>
           </div>

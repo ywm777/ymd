@@ -95,7 +95,6 @@ export function createWorkspaceTreeController(
     expandedTreeDirectories,
     openSidebarContextMenu: sidebarMenu.open,
     beginProjectReorder: (path, clientY) => projectReorderApi.beginProjectReorder(path, clientY),
-    openWorkspaceFolder: () => openWorkspaceFolder(),
     renderWorkspaceTree: () => renderWorkspaceTree(),
   })
 

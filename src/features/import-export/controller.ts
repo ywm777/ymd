@@ -17,11 +17,8 @@ import {
 } from '../../lib/native-engine'
 import { isSaveWordImagesEnabled } from '../../core/import-prefs'
 import { consumeExportImageMode } from '../../core/export-prefs'
-import {
-  isLocalImageSource,
-  listMarkdownImageSources,
-  rewriteMarkdownImageSources,
-} from '../../core/markdown-image-policy'
+import { bytesToDataUrl, ImageExportError, materializeMarkdownImages } from './markdown-images'
+import { removeRecovery } from '../../core/recovery'
 import type { EmbeddedDocumentImage } from '../../core/document'
 import { fileNameFromPath } from '../../lib/path'
 import { imageMimeType } from '../preview/images'
@@ -62,6 +59,7 @@ export type ImportExportDeps = {
   getCurrentFile: () => string | null
   setCurrentFile: (path: string | null) => void
   setMarkdown: (value: string) => void
+  openMarkdownContent?: (path: string, text: string) => Promise<boolean>
   clearSourceDocument: () => void
   setDraftFileName: (value: string) => void
   draftSaveFileName: () => string
@@ -88,6 +86,8 @@ export type ImportExportDeps = {
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
   /** 在当前内容将被另一份文档替换前统一保存/确认。 */
   confirmDocumentLeave?: (actionLabel: string) => Promise<boolean>
+  confirmImageRetry?: (message: string) => Promise<boolean>
+  saveBoundMarkdown?: () => Promise<void>
   /** 同步 editor 内容到外部 markdown 状态（保存时） */
   syncEditorMarkdown: (value: string) => void
 }
@@ -122,234 +122,64 @@ export function createImportExportController(
     return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   }
 
-  function parentDirOf(filePath: string): string {
-    const slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))
-    return slash >= 0 ? filePath.slice(0, slash) : filePath
-  }
-
-  function fileStemOf(filePath: string): string {
-    const name = fileNameFromPath(filePath)
-    return name.replace(/\.[^.]+$/, '') || 'document'
-  }
-
-  function decodeDataUrl(dataUrl: string): { mime: string; bytes: Uint8Array } | null {
-    const m = dataUrl.match(/^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i)
-    if (!m) return null
-    const mime = m[1] || 'application/octet-stream'
-    const b64 = m[2]
-    try {
-      const bin = atob(b64)
-      const bytes = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i)
-      return { mime, bytes }
-    } catch {
-      return null
-    }
-  }
-
-  function extFromMime(mime: string): string {
-    const m = mime.toLowerCase()
-    if (m.includes('png')) return 'png'
-    if (m.includes('jpeg') || m.includes('jpg')) return 'jpg'
-    if (m.includes('gif')) return 'gif'
-    if (m.includes('webp')) return 'webp'
-    if (m.includes('bmp')) return 'bmp'
-    if (m.includes('svg')) return 'svg'
-    if (m.includes('avif')) return 'avif'
-    return 'jpg'
-  }
-
-  function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
-    let binary = ''
-    const chunkSize = 0x8000
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
-    }
-    return `data:${mime};base64,${btoa(binary)}`
-  }
-
-  async function forEachConcurrent<T>(
-    items: T[],
-    limit: number,
-    worker: (item: T, index: number) => Promise<void>,
-  ) {
-    let cursor = 0
-    const run = async () => {
-      while (cursor < items.length) {
-        const index = cursor
-        cursor += 1
-        await worker(items[index], index)
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => run()))
-  }
-
-  /** 按设置把 Markdown 图片保留、嵌入 Base64，或集中写入同名图片目录。 */
-  async function materializeOfficeImagesForMarkdown(
-    markdown: string,
-    mdPath: string,
-  ): Promise<{ markdown: string; imageCount: number }> {
+  /** 一次导出的重试固定策略与来源，不因消费临时偏好而变化。 */
+  async function materializeOfficeImagesForMarkdown(markdown: string, mdPath: string) {
     const mode = consumeExportImageMode()
-    if (mode === 'original') return { markdown, imageCount: 0 }
-
     const officePath = deps.getOfficeSourcePath?.() || null
-    const officeKind = deps.getOfficeSourceKind?.() || null
-    const hasData = markdown.includes('data:image')
-    const hasWord = markdown.includes('word-image')
-    const hasExcel = markdown.includes('excel-image')
-    const hasDocument = markdown.includes('document-image')
-    if (!hasData && !hasWord && !hasExcel && !hasDocument) {
-      return { markdown, imageCount: 0 }
-    }
-
-    const tokenToData = new Map<string, string>()
-    const tokenPattern = /!\[[^\]]*\]\(((?:word|excel|document)-image(?:-(\d+))?)\)/g
-    const tokenMatches = [...markdown.matchAll(tokenPattern)]
-    const requested = new Map<string, number>()
-    tokenMatches.forEach((match) => {
-      const index = match[2] == null ? 0 : Number(match[2])
-      if (Number.isFinite(index)) requested.set(match[1], index)
-    })
-
-    const isDocx = Boolean(officePath && (officeKind === 'docx' || /\.docx$/i.test(officePath)))
-    const isXlsx = Boolean(officePath && (officeKind === 'xlsx' || /\.xlsx$/i.test(officePath)))
-    const isDocument = officeKind === 'document'
-
-    if (officePath && hasWord && isDocx && canUseNativeEngine()) {
-      try {
-        deps.setStatus('正在准备 Word 图片…')
-        const all = await nativeDocxAllPreviewImages(officePath)
-        const byIndex = new Map(all.map((item) => [item.index, item.dataUrl]))
-        requested.forEach((index, token) => {
-          if (token.startsWith('word-image') && byIndex.has(index)) tokenToData.set(token, byIndex.get(index)!)
-        })
-      } catch (err) {
-        console.warn('[export-md] batch word-image fetch failed', { officePath, err })
-      }
-    }
-
-    if (officePath && hasExcel && isXlsx && canUseNativeEngine()) {
-      for (const [token, index] of requested) {
-        if (!token.startsWith('excel-image')) continue
-        try {
-          tokenToData.set(token, (await nativeXlsxPreviewImage(officePath, index)).dataUrl)
-        } catch (err) {
-          console.warn('[export-md] excel-image fetch failed', { token, index, err })
-        }
-      }
-    }
-
-    if (hasDocument) {
-      let images = deps.getEmbeddedDocumentImages?.() ?? []
-      if (!images.length && officePath && isDocument && canUseNativeEngine()) {
-        try {
-          images = await nativeDocumentImagePreviews(officePath)
-        } catch (err) {
-          console.warn('[export-md] document-image fetch failed', { officePath, err })
-        }
-      }
-      const byIndex = new Map(images.map((item) => [item.index, item.dataUrl]))
-      requested.forEach((index, token) => {
-        if (token.startsWith('document-image') && byIndex.has(index)) tokenToData.set(token, byIndex.get(index)!)
-      })
-    }
-
-    // 普通 Markdown 的本地图片也遵守导出策略。相对路径始终以当前文档为基准，
-    // 另存到其他目录时不会因为目标位置改变而失效。
-    const localSourceToData = new Map<string, string>()
     const sourceFile = deps.getCurrentFile() || officePath
-    if (sourceFile && canUseNativeEngine()) {
-      const localSources = listMarkdownImageSources(markdown).filter(isLocalImageSource)
-      let completed = 0
-      await forEachConcurrent(localSources, 6, async (source) => {
-        try {
-          let decodedSource = source
-          try { decodedSource = decodeURIComponent(source) } catch { /* 保留原始路径 */ }
-          const isAbsolute = /^[a-zA-Z]:[\\/]/.test(decodedSource)
-            || decodedSource.startsWith('\\\\')
-            || decodedSource.startsWith('/')
-          const absolute = isAbsolute
-            ? decodedSource
-            : await resolveRelativePath(sourceFile, decodedSource)
-          const bytes = await readFileBytes(absolute)
-          localSourceToData.set(source, bytesToDataUrl(bytes, imageMimeType(source)))
-        } catch (err) {
-          console.warn('[export-md] local image read failed', { source, sourceFile, err })
-        } finally {
-          completed += 1
-          if (localSources.length >= 20 && (completed % 20 === 0 || completed === localSources.length)) {
-            deps.setStatus(`正在准备图片 ${completed}/${localSources.length}…`)
-          }
-        }
-      })
-    }
-
-    if (mode === 'base64') {
-      const replacements = new Map([...tokenToData, ...localSourceToData])
-      const next = rewriteMarkdownImageSources(markdown, replacements)
-      const embeddedCount = new Set(
-        [...next.matchAll(/!\[[^\]]*\]\((data:image\/[^)]+)\)/g)].map((match) => match[1]),
-      ).size
-      return { markdown: next, imageCount: embeddedCount }
-    }
-
-    if (!canUseNativeEngine()) return { markdown, imageCount: 0 }
-    const sep = mdPath.includes('\\') ? '\\' : '/'
-    const dirName = `${fileStemOf(mdPath)}_images`
-    const imagesDir = `${parentDirOf(mdPath)}${sep}${dirName}`
-    try {
-      await ensureDir(imagesDir)
-    } catch (err) {
-      console.warn('[export-md] ensureDir failed', { imagesDir, err })
-      return { markdown, imageCount: 0 }
-    }
-
-    let next = markdown
-    let imageCount = 0
-    const sourceToRelative = new Map<string, string>()
-    const writeImage = async (source: string, preferredName: string) => {
-      const cached = sourceToRelative.get(source)
-      if (cached) return cached
-      const decoded = decodeDataUrl(source.replace(/\s+/g, ''))
-      if (!decoded) return null
-      const file = `${preferredName}.${extFromMime(decoded.mime)}`
+    for (;;) {
+      let wordImages: Promise<Map<number, string>> | undefined
+      let documentImages: Promise<Map<number, string>> | undefined
       try {
-        await writeBytesFile(`${imagesDir}${sep}${file}`, decoded.bytes)
-        const relative = `${dirName}/${file}`.replace(/\\/g, '/')
-        sourceToRelative.set(source, relative)
-        imageCount += 1
-        return relative
-      } catch (err) {
-        console.warn('[export-md] image write failed', { file, err })
-        return null
+        return await materializeMarkdownImages(markdown, mdPath, mode, {
+          ensureDir,
+          writeBytes: writeBytesFile,
+          progress: (completed, total) => {
+            if (total >= 20 && (completed % 20 === 0 || completed === total)) {
+              deps.setStatus(`正在准备图片 ${completed}/${total}…`)
+            }
+          },
+          resolveDataUrl: async (source) => {
+            const token = /^(word|excel|document)-image(?:-(\d+))?$/i.exec(source)
+            if (token) {
+              const index = Number(token[2] ?? 0)
+              let data: string | undefined
+              if (token[1] === 'document') {
+                documentImages ??= (async () => {
+                  let images = deps.getEmbeddedDocumentImages?.() ?? []
+                  if (!images.length && officePath && canUseNativeEngine()) {
+                    images = await nativeDocumentImagePreviews(officePath)
+                  }
+                  return new Map(images.map((item) => [item.index, item.dataUrl]))
+                })()
+                data = (await documentImages).get(index)
+              } else if (officePath && canUseNativeEngine()) {
+                if (token[1] === 'word') {
+                  wordImages ??= nativeDocxAllPreviewImages(officePath)
+                    .then((images) => new Map(images.map((item) => [item.index, item.dataUrl])))
+                  data = (await wordImages).get(index)
+                } else {
+                  data = (await nativeXlsxPreviewImage(officePath, index)).dataUrl
+                }
+              }
+              if (!data) throw new Error('未找到原文图片，请重新打开源文档后重试')
+              return data
+            }
+            let decoded = source
+            try { decoded = decodeURIComponent(source) } catch { /* 保留原始路径 */ }
+            const absolute = /^[a-zA-Z]:[\\/]/.test(decoded)
+              || decoded.startsWith('\\\\') || decoded.startsWith('/')
+            if (!absolute && !sourceFile) throw new Error('相对图片缺少原文路径，请先打开所属 Markdown 文件')
+            if (!canUseNativeEngine()) throw new Error('本地图片导出需要桌面客户端')
+            const path = absolute ? decoded : await resolveRelativePath(sourceFile!, decoded)
+            return bytesToDataUrl(await readFileBytes(path), imageMimeType(decoded))
+          },
+        })
+      } catch (error) {
+        if (!(error instanceof ImageExportError) || !deps.confirmImageRetry) throw error
+        if (!(await deps.confirmImageRetry(error.message))) throw error
       }
     }
-
-    const dataSources = listMarkdownImageSources(next).filter((source) => /^data:image/i.test(source))
-    const replacements = new Map<string, string>()
-    let embeddedIndex = 0
-    for (const source of dataSources) {
-      const relative = await writeImage(source, `embed_${embeddedIndex}`)
-      embeddedIndex += 1
-      if (relative) replacements.set(source, relative)
-    }
-
-    for (const [token, dataUrl] of tokenToData) {
-      const index = requested.get(token) ?? imageCount
-      const relative = await writeImage(dataUrl, `image${index}`)
-      if (relative) replacements.set(token, relative)
-    }
-
-    let localIndex = 0
-    for (const [source, dataUrl] of localSourceToData) {
-      const relative = await writeImage(dataUrl, `asset_${localIndex}`)
-      localIndex += 1
-      if (relative) replacements.set(source, relative)
-    }
-
-    next = rewriteMarkdownImageSources(next, replacements)
-
-    return { markdown: next, imageCount }
   }
 
   async function loadMarkdownPath(path: string) {
@@ -365,9 +195,13 @@ export function createImportExportController(
       await nextPaint()
       const text = await readTextFile(path)
       await nextPaint()
-      deps.clearSourceDocument()
-      deps.setCurrentFile(path)
-      deps.setMarkdown(text)
+      if (deps.openMarkdownContent) {
+        if (!(await deps.openMarkdownContent(path, text))) return
+      } else {
+        deps.clearSourceDocument()
+        deps.setCurrentFile(path)
+        deps.setMarkdown(text)
+      }
       // 仅刷新高亮：不因打开文件自动关联项目
       if (deps.isPathInsideWorkspace(path)) void deps.renderWorkspaceTree()
       deps.setStatus(`已打开 ${path}`)
@@ -782,15 +616,30 @@ export function createImportExportController(
     const picked = await pickOpenFile([{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }], 'text')
     if (!picked) return
     if (deps.confirmDocumentLeave && !(await deps.confirmDocumentLeave('打开另一份文档'))) return
-    deps.clearSourceDocument()
-    deps.setCurrentFile(picked.filePath)
-    deps.setMarkdown(picked.text)
+    if (deps.openMarkdownContent) {
+      if (!(await deps.openMarkdownContent(picked.filePath, picked.text))) return
+    } else {
+      deps.clearSourceDocument()
+      deps.setCurrentFile(picked.filePath)
+      deps.setMarkdown(picked.text)
+    }
     // 不自动关联项目；若文件已在当前项目内则刷新高亮
     if (deps.isPathInsideWorkspace(picked.filePath)) void deps.renderWorkspaceTree()
     deps.setStatus(`已打开 ${picked.filePath}`)
   }
 
   async function saveMarkdownInternal(): Promise<boolean> {
+    // 保存现有文档只写正文；图片打包/嵌入是导出、另存为的选择，不改动源文件引用。
+    if (deps.getCurrentFile() && deps.saveBoundMarkdown) {
+      try {
+        await deps.saveBoundMarkdown()
+        deps.showToast('已保存', 'success')
+        return true
+      } catch (error) {
+        deps.showToast(`保存失败：${errMsg(error)}`, 'error')
+        return false
+      }
+    }
     const target = deps.getCurrentFile()
       ?? await pickSavePath(deps.draftSaveFileName(), [{ name: 'Markdown', extensions: ['md'] }])
     if (!target) return false
@@ -798,9 +647,9 @@ export function createImportExportController(
       // 以编辑器最新内容为准（markdown 变量可能略滞后）
       const raw = dom.editor.getValue()
       deps.setBusy(true, '正在保存 Markdown…')
-      const { markdown: value, imageCount } = await materializeOfficeImagesForMarkdown(raw, target)
-      deps.syncEditorMarkdown(value)
+      const { markdown: value, imageCount, linkedCount } = await materializeOfficeImagesForMarkdown(raw, target)
       await writeTextFile(target, value)
+      deps.syncEditorMarkdown(value)
       // 保存为 .md 后进入普通 Markdown 编辑态
       deps.clearSourceDocument()
       deps.setCurrentFile(target)
@@ -814,6 +663,7 @@ export function createImportExportController(
           : `已保存到 ${target}`,
       )
       deps.showToast(imageCount > 0 ? `已保存（${imageCount} 张图片）` : '已保存', 'success')
+      if (linkedCount) deps.setStatus(`已保存；${linkedCount} 个图片保留原始或网络引用，离线查看仍依赖这些来源`)
       return true
     } catch (err) {
       deps.setStatus(`保存失败：${errMsg(err)}`)
@@ -829,6 +679,7 @@ export function createImportExportController(
   }
 
   async function saveMarkdownAs() {
+    const sourcePath = deps.getCurrentFile()
     const target = await pickSavePath(
       deps.getCurrentFile() ? fileNameFromPath(deps.getCurrentFile()!) : deps.draftSaveFileName(),
       [{ name: 'Markdown', extensions: ['md'] }],
@@ -837,13 +688,16 @@ export function createImportExportController(
     try {
       const raw = dom.editor.getValue()
       deps.setBusy(true, '正在另存为 Markdown…')
-      const { markdown: value, imageCount } = await materializeOfficeImagesForMarkdown(raw, target)
-      deps.syncEditorMarkdown(value)
+      const { markdown: value, imageCount, linkedCount } = await materializeOfficeImagesForMarkdown(raw, target)
       await writeTextFile(target, value)
+      deps.syncEditorMarkdown(value)
       deps.clearSourceDocument()
       deps.setCurrentFile(target)
       deps.setMarkdown(value)
       deps.markDiskSaveBaseline(target, value)
+      if (sourcePath) {
+        try { await removeRecovery(sourcePath, raw) } catch { /* 原文件恢复副本保留，不影响已另存的文件。 */ }
+      }
       if (deps.isPathInsideWorkspace(target)) void deps.renderWorkspaceTree()
       deps.setStatus(
         imageCount > 0
@@ -851,6 +705,7 @@ export function createImportExportController(
           : `已另存为 ${target}`,
       )
       deps.showToast(imageCount > 0 ? `已另存为（${imageCount} 张图片）` : '已另存为', 'success')
+      if (linkedCount) deps.setStatus(`已另存为；${linkedCount} 个图片保留原始或网络引用，离线查看仍依赖这些来源`)
     } catch (err) {
       deps.showToast(`另存失败：${errMsg(err)}`, 'error')
     } finally {
@@ -935,7 +790,7 @@ export function createImportExportController(
     if (!target) return
     deps.setBusy(true, '正在导出 HTML…')
     try {
-      const html = await exportHtmlDocument(picked.text, 'MarkFlow 导出文档')
+      const html = await exportHtmlDocument(picked.text, '阅然 导出文档')
       await writeTextFile(target, html)
       deps.setMarkdown(picked.text)
       deps.setCurrentFile(picked.filePath)
@@ -987,7 +842,7 @@ export function createImportExportController(
     deps.setBusy(true, '正在导出 Markdown…')
     try {
       const raw = dom.editor.getValue()
-      const { markdown: value, imageCount } = await materializeOfficeImagesForMarkdown(raw, target)
+      const { markdown: value, imageCount, linkedCount } = await materializeOfficeImagesForMarkdown(raw, target)
       await writeTextFile(target, value)
       deps.setStatus(
         imageCount > 0
@@ -995,7 +850,8 @@ export function createImportExportController(
           : `已导出 Markdown 到 ${target}`,
       )
       deps.showToast(
-        imageCount > 0 ? `已导出 Markdown（${imageCount} 张图片）` : '当前内容已导出为 Markdown',
+        linkedCount > 0 ? `已导出；${linkedCount} 个图片保留原始或网络引用，离线查看仍依赖这些来源`
+          : imageCount > 0 ? `已导出 Markdown（${imageCount} 张图片）` : '当前内容已导出为 Markdown',
         'success',
       )
     } catch (err) {
@@ -1016,7 +872,7 @@ export function createImportExportController(
       const currentFile = deps.getCurrentFile()
       const title = currentFile
         ? fileNameFromPath(currentFile).replace(/\.[^.]+$/, '')
-        : 'MarkFlow 导出文档'
+        : '阅然 导出文档'
       const html = await exportHtmlDocument(dom.editor.getValue(), title)
       await writeTextFile(target, html)
       deps.setStatus(`已导出 HTML 到 ${target}`)

@@ -2,6 +2,9 @@
 
 import { getIdentifier, getTauriVersion, getVersion } from '@tauri-apps/api/app'
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { version as packageVersion } from '../../../package.json'
+import { setupUpdateCard, type UpdateDeps } from './update'
 
 type SupportInfo = {
   appVersion: string
@@ -13,12 +16,10 @@ type SupportInfo = {
   logDir: string
 }
 
-export type AboutPageDeps = {
+export type AboutPageDeps = UpdateDeps & {
   setStatus: (message: string) => void
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
 }
-
-const FALLBACK_VERSION = '1.1.0'
 
 function setText(root: HTMLElement, selector: string, value: string) {
   const element = root.querySelector<HTMLElement>(selector)
@@ -62,9 +63,10 @@ async function withPendingButton(button: HTMLButtonElement, task: () => Promise<
 
 export function setupAboutPage(root: HTMLElement, deps: AboutPageDeps) {
   let support: SupportInfo | null = null
-  let version = FALLBACK_VERSION
+  let version = packageVersion
   let tauriVersion = '桌面版'
   let identifier = 'com.exchangemd.app'
+  const showUpdateCard = setupUpdateCard(root, deps)
 
   async function refresh() {
     if (isTauri()) {
@@ -80,6 +82,7 @@ export function setupAboutPage(root: HTMLElement, deps: AboutPageDeps) {
       support = nextSupport
     }
     const environment = support ?? { ...fallbackPlatform(), appVersion: version, configDir: '', dataDir: '', logDir: '' }
+    showUpdateCard?.(isTauri() && support?.platform === 'Windows' && getCurrentWindow().label === 'main')
     setText(root, '#about-version', version)
     setText(root, '#about-version-badge', `版本 ${version}`)
     setText(root, '#about-platform', `${environment.platform} · ${environment.architecture}`)
@@ -91,7 +94,7 @@ export function setupAboutPage(root: HTMLElement, deps: AboutPageDeps) {
     if (!support && isTauri()) await refresh()
     const environment = support ?? { ...fallbackPlatform(), appVersion: version, configDir: '', dataDir: '', logDir: '' }
     return [
-      'MarkFlow 诊断信息',
+      '阅然 诊断信息',
       `应用版本：${version}`,
       `应用标识：${identifier}`,
       `桌面内核：Tauri ${tauriVersion} / Rust`,

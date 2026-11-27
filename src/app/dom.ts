@@ -74,7 +74,8 @@ export type AppDom = {
   workspace: HTMLElement
   fileTreeSplitter: HTMLElement
   /** 固定栏：源码/预览切换 */
-  surfaceToggle: HTMLButtonElement
+  surfaceEditorBtn: HTMLButtonElement
+  surfacePreviewBtn: HTMLButtonElement
   windowTitlebar: HTMLElement
   windowDocumentTitle: HTMLElement
   windowDocumentTitleInput: HTMLInputElement
@@ -95,6 +96,7 @@ export type AppDom = {
   findOpenBtn: HTMLButtonElement
   findHighlightLayer: HTMLElement
   sourceTypeBadge: HTMLElement
+  openOriginalBtn: HTMLButtonElement
   sourceView: HTMLElement
   sourceViewContent: HTMLElement
 }
@@ -181,7 +183,8 @@ export function queryAppDom(): AppDom {
     settingsSaveStatus: q<HTMLElement>('#settings-save-status'),
     workspace: q<HTMLElement>('#workspace'),
     fileTreeSplitter: q<HTMLElement>('#file-tree-splitter'),
-    surfaceToggle: q<HTMLButtonElement>('#surface-toggle'),
+    surfaceEditorBtn: q<HTMLButtonElement>('#surface-editor-btn'),
+    surfacePreviewBtn: q<HTMLButtonElement>('#surface-preview-btn'),
     windowTitlebar: q<HTMLElement>('#window-titlebar'),
     windowDocumentTitle: q<HTMLElement>('#window-document-title'),
     windowDocumentTitleInput: q<HTMLInputElement>('#window-document-title-input'),
@@ -202,6 +205,7 @@ export function queryAppDom(): AppDom {
     findOpenBtn: q<HTMLButtonElement>('#find-open-btn'),
     findHighlightLayer: q<HTMLElement>('#find-highlight-layer'),
     sourceTypeBadge: q<HTMLElement>('#source-type-badge'),
+    openOriginalBtn: q<HTMLButtonElement>('#open-original-btn'),
     sourceView: q<HTMLElement>('#source-view'),
     sourceViewContent: q<HTMLElement>('#source-view-content'),
   }

@@ -13,14 +13,18 @@ fn main() {
         std::process::exit(exit_code);
     }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // 必须最先注册：二次启动立刻杀掉新进程，并通知已有实例
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             focus_main_window(app);
             let path = file_path_from_args(argv.into_iter().skip(1));
             let _ = app.emit("single-instance-open", path);
         }))
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .setup(|app| {
             // 先按磁盘记忆尺寸/屏幕自适应摆好，再 show，避免默认大窗闪一下。
             if let Some(window) = app.get_webview_window("main") {
@@ -39,6 +43,7 @@ fn main() {
             commands::fs::read_text_file,
             commands::fs::read_file_bytes,
             commands::fs::write_text_file,
+            commands::fs::write_text_file_checked,
             commands::fs::write_file_bytes,
             commands::fs::ensure_dir,
             commands::fs::read_directory,
@@ -51,6 +56,7 @@ fn main() {
             commands::fs::new_window,
             // shell
             commands::shell::reveal_in_explorer,
+            commands::shell::open_original_document,
             commands::shell::get_launch_file,
             commands::shell::register_md_handler,
             commands::shell::md_handler_status,
@@ -80,5 +86,5 @@ fn main() {
             commands::docx_import::docx_all_preview_images,
         ])
         .run(tauri::generate_context!())
-        .expect("运行 MarkFlow 时出错");
+        .expect("运行 阅然 时出错");
 }

@@ -141,7 +141,7 @@ export function createProjectOps(options: {
   async function unlinkProjectByPath(path: string, name?: string) {
     const label = name || fileNameFromPath(path) || path
     const ok = await deps.appConfirm(
-      `取消关联项目「${label}」？\n\n仅从 MarkFlow 移除，不会删除本地文件夹。`,
+      `取消关联项目「${label}」？\n\n仅从 阅然 移除，不会删除本地文件夹。`,
       { title: '取消关联项目', confirmText: '取消关联', cancelText: '返回' },
     )
     if (!ok) return

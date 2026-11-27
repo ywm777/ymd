@@ -63,6 +63,23 @@ pub fn open_url(url: String) -> Result<(), String> {
     shell_open(&url)
 }
 
+/// 用系统关联应用打开已导入的 Office、PDF 等本地原文件。
+#[tauri::command]
+pub fn open_original_document(path: String) -> Result<(), String> {
+    let file = Path::new(&path);
+    if !file.is_absolute()
+        || path.contains('\0')
+        || file_path_from_args(std::iter::once(path.clone())).is_none()
+        || MD_EXTS.iter().any(|ext| path.to_lowercase().ends_with(ext))
+    {
+        return Err("原文件路径或格式无效".into());
+    }
+    if !file.is_file() {
+        return Err("原文件已移动、删除或暂时无法访问".into());
+    }
+    shell_open(&path)
+}
+
 /// 打开系统「默认应用」设置页
 #[tauri::command]
 pub fn open_default_apps_settings() -> Result<(), String> {
@@ -215,7 +232,26 @@ fn register_md_handler_windows() -> Result<String, String> {
     let icon = format!("\"{}\",0", icon_path.to_string_lossy());
     let base = format!("HKCU\\Software\\Classes\\{}", PROG_ID);
 
-    reg_add(&["add", &base, "/ve", "/d", "MarkFlow Markdown 文档", "/f"])?;
+    reg_add(&["add", &base, "/ve", "/d", "阅然 Markdown 文档", "/f"])?;
+    reg_add(&[
+        "add",
+        &base,
+        "/v",
+        "FriendlyTypeName",
+        "/d",
+        "阅然 Markdown 文档",
+        "/f",
+    ])?;
+    let application = format!("HKCU\\Software\\Classes\\Applications\\{}", APP_NAME);
+    reg_add(&[
+        "add",
+        &application,
+        "/v",
+        "FriendlyAppName",
+        "/d",
+        "阅然",
+        "/f",
+    ])?;
     reg_add(&[
         "add",
         &format!("{}\\DefaultIcon", base),

@@ -369,9 +369,6 @@ button:active:not(:disabled) { background: rgba(37, 99, 235, 0.14); }
 .preview-panel .panel-header {
   justify-content: flex-start;
 }
-.preview-panel .output-view-toggle {
-  flex: 0 0 auto;
-}
 .preview-panel .pane-action-group {
   margin-left: auto;
 }
@@ -399,80 +396,6 @@ button:active:not(:disabled) { background: rgba(37, 99, 235, 0.14); }
   font-size: 13px;
   font-weight: 650;
   line-height: 1;
-}
-/* 预览区顶栏 + 单区 content-stage 顶栏共用同一颗切换钮样式 */
-.panel-header .output-view-toggle,
-.content-stage-header .output-view-toggle {
-  display: inline-flex;
-  align-items: stretch;
-  min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: 1px solid rgba(71, 85, 105, 0.18);
-  border-radius: 7px;
-  overflow: hidden;
-  background: rgba(248, 250, 252, 0.54);
-  color: var(--text-muted);
-  box-shadow: none;
-  cursor: pointer;
-  transition: color 160ms ease, background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
-}
-.panel-header .output-view-toggle:hover,
-.content-stage-header .output-view-toggle:hover {
-  border-color: rgba(37, 99, 235, 0.28);
-  background: rgba(37, 99, 235, 0.06);
-  color: var(--primary-deep);
-}
-.panel-header .output-view-toggle:active,
-.content-stage-header .output-view-toggle:active {
-  background: rgba(37, 99, 235, 0.12);
-}
-.panel-header .output-view-toggle:focus-visible,
-.content-stage-header .output-view-toggle:focus-visible {
-  outline: 2px solid rgba(37, 99, 235, 0.34);
-  outline-offset: 2px;
-}
-.output-view-state {
-  display: inline-flex;
-  align-items: stretch;
-  height: 30px;
-  min-height: 30px;
-}
-.output-view-state-source,
-.output-view-toggle[data-view='source'] .output-view-state-preview {
-  display: none;
-}
-.output-view-toggle[data-view='source'] .output-view-state-source {
-  display: inline-flex;
-}
-.output-view-label {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1;
-  white-space: nowrap;
-}
-.output-view-icon {
-  display: inline-flex;
-  width: 30px;
-  min-width: 30px;
-  align-items: center;
-  justify-content: center;
-  background: rgba(148, 163, 184, 0.08);
-}
-.output-view-state-preview .output-view-icon {
-  border-left: 1px solid rgba(71, 85, 105, 0.14);
-}
-.output-view-state-source .output-view-icon {
-  border-right: 1px solid rgba(71, 85, 105, 0.14);
-}
-.output-view-icon svg {
-  width: 14px;
-  height: 14px;
-  pointer-events: none;
 }
 #raw-output {
   position: relative;

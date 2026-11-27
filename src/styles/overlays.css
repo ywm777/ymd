@@ -119,6 +119,11 @@ body.is-busy { cursor: progress; }
 .app-dialog-field[hidden] {
   display: none !important;
 }
+
+/* 控件样式不能覆盖隐藏语义，避免普通确认出现“不保存”。 */
+.app-dialog [hidden] {
+  display: none !important;
+}
 .app-dialog-field-label {
   font-size: 12px;
   color: var(--text-soft);

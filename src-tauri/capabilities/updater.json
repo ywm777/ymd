@@ -1,0 +1,12 @@
+{
+  "identifier": "updater-windows",
+  "description": "阅然 Windows 主窗口的软件更新",
+  "windows": ["main"],
+  "platforms": ["windows"],
+  "permissions": [
+    "updater:allow-check",
+    "updater:allow-download",
+    "updater:allow-install",
+    "core:window:allow-get-all-windows"
+  ]
+}

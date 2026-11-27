@@ -1,7 +1,10 @@
 # Third-party notices
 
-MarkFlow includes [anydoc](https://github.com/firecrawl/anydoc), used for
+阅然 (formerly MarkFlow) includes [anydoc](https://github.com/firecrawl/anydoc), used for
 local document-to-Markdown conversion.
+
+The native Word writer incorporates [docx-rs](https://github.com/bokuweb/docx-rs), under
+the MIT license included at `vendor/docx-rs/LICENSE` in the desktop bundle.
 
 ## anydoc
 

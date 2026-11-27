@@ -52,6 +52,10 @@ export async function writeTextFile(path: string, content: string): Promise<void
   await invoke('write_text_file', { path, content })
 }
 
+export async function writeTextFileChecked(path: string, content: string, expected: string): Promise<void> {
+  await invoke('write_text_file_checked', { path, content, expected })
+}
+
 /** 按路径读取文本（用于启动时打开传入的文件） */
 export function readTextFile(path: string): Promise<string> {
   return invoke<string>('read_text_file', { path })
@@ -144,6 +148,10 @@ export function renamePath(path: string, newName: string): Promise<string> {
 
 export function revealInExplorer(path: string): Promise<void> {
   return invoke<void>('reveal_in_explorer', { path })
+}
+
+export function openOriginalDocument(path: string): Promise<void> {
+  return invoke<void>('open_original_document', { path })
 }
 
 export function relativePath(fromFile: string, target: string): Promise<string> {

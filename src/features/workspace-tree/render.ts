@@ -34,7 +34,6 @@ export function createTreeRenderer(options: {
   expandedTreeDirectories: Set<string>
   openSidebarContextMenu: (target: SidebarTarget, clientX: number, clientY: number) => void
   beginProjectReorder: (path: string, clientY: number) => void
-  openWorkspaceFolder: () => Promise<void>
   renderWorkspaceTree: () => Promise<void>
 }): TreeRenderApi {
   const {
@@ -44,7 +43,6 @@ export function createTreeRenderer(options: {
     expandedTreeDirectories,
     openSidebarContextMenu,
     beginProjectReorder,
-    openWorkspaceFolder,
     renderWorkspaceTree,
   } = options
 
@@ -214,14 +212,7 @@ export function createTreeRenderer(options: {
     if (!projects.length) {
       const empty = document.createElement('div')
       empty.className = 'file-tree-empty is-minimal'
-      const openBtn = document.createElement('button')
-      openBtn.type = 'button'
-      openBtn.className = 'file-tree-empty-primary'
-      openBtn.textContent = '关联文件夹'
-      openBtn.addEventListener('click', () => {
-        void openWorkspaceFolder().catch((error) => deps.showToast(`关联失败：${errMsg(error)}`, 'error'))
-      })
-      empty.append(openBtn)
+      empty.textContent = '关联本地文件夹后，文档会显示在这里。'
       dom.fileTree.replaceChildren(empty)
       return
     }

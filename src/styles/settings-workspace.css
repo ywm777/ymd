@@ -923,6 +923,21 @@ html[data-effective-theme='dark'] .settings-association-status.is-enabled { colo
   box-shadow: 0 10px 24px rgba(0, 102, 214, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .about-app-mark > i { font-size: 42px; }
+
+.about-update-card progress {
+  display: block;
+  width: min(100%, 240px);
+  height: 6px;
+  margin-block: 8px 4px;
+  accent-color: var(--settings-accent);
+}
+.about-update-card progress[hidden],
+#about-update-section[hidden] { display: none; }
+.about-update-card a {
+  color: var(--settings-accent);
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
 .about-hero-copy { min-width: 0; }
 .about-hero-copy > p { margin: 0 0 3px; color: var(--settings-accent); font-size: 12px; font-weight: 680; }
 .about-hero-copy > h3 { margin: 0; font-size: 27px; line-height: 1.2; letter-spacing: -0.035em; }
@@ -1336,20 +1351,20 @@ html[data-background-preset='sunrise'] {
   --wallpaper-reading-surface: rgba(250, 249, 249, 0.3);
 }
 html[data-effective-theme='dark'][data-background-material='custom'] {
-  --wallpaper-wash: rgba(18, 20, 22, 0.36);
+  --wallpaper-wash: rgba(18, 21, 26, 0.76);
   --wallpaper-workspace-surface: rgba(18, 20, 22, 0.08);
-  --wallpaper-reading-surface: rgba(18, 20, 22, 0.66);
+  --wallpaper-reading-surface: rgba(18, 20, 22, 0.24);
 }
 html[data-effective-theme='dark'][data-background-preset='mountains'],
 html[data-effective-theme='dark'][data-background-preset='sunrise'] {
-  --wallpaper-wash: rgba(18, 20, 22, 0.2);
+  --wallpaper-wash: rgba(18, 21, 26, 0.72);
   --wallpaper-workspace-surface: rgba(18, 20, 22, 0.04);
 }
 html[data-effective-theme='dark'][data-background-preset='mountains'] {
-  --wallpaper-reading-surface: rgba(18, 20, 22, 0.6);
+  --wallpaper-reading-surface: rgba(18, 20, 22, 0.18);
 }
 html[data-effective-theme='dark'][data-background-preset='sunrise'] {
-  --wallpaper-reading-surface: rgba(18, 20, 22, 0.52);
+  --wallpaper-reading-surface: rgba(18, 20, 22, 0.16);
 }
 html[data-background-material='custom'] .app-glass {
   background: var(--wallpaper-wash);

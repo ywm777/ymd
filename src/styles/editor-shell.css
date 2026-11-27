@@ -20,7 +20,38 @@ body:not(.settings-open) {
   --chrome-hover: rgba(37, 99, 235, 0.08);
   --chrome-pressed: rgba(37, 99, 235, 0.14);
   --chrome-title-text: #5b687b;
+  --chrome-accent-ink: var(--primary-deep);
 }
+
+/* A continuous workspace surrounds a single document surface. */
+#app { grid-template-rows: 46px minmax(0, 1fr) auto; }
+.window-titlebar, .window-controls, .window-control { height: 46px; }
+.window-titlebar .topbar { padding-inline: 12px 6px; }
+.window-brand {
+  display: inline-flex;
+  order: 0;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 7px;
+  margin-right: 9px;
+  padding-right: 12px;
+  border-right: 1px solid var(--chrome-border, var(--border));
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.window-brand > i {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--chrome-accent-ink, var(--settings-accent, var(--primary-deep)));
+  font-size: 17px;
+}
+.window-titlebar .window-document-title { font-size: 13px; font-weight: 600; }
 
 html[data-background-material='solid'] body:not(.settings-open) {
   --chrome-titlebar: color-mix(in srgb, var(--bg) 90%, #d0d8e2 10%);
@@ -108,6 +139,7 @@ html[data-effective-theme='dark'] body:not(.settings-open) {
   --chrome-hover: rgba(96, 165, 250, 0.11);
   --chrome-pressed: rgba(96, 165, 250, 0.18);
   --chrome-title-text: #b5b9c2;
+  --chrome-accent-ink: #aac8ff;
 }
 
 html[data-effective-theme='dark'][data-background-material='paper'] body:not(.settings-open) {
@@ -202,27 +234,79 @@ body:not(.settings-open) .window-close:hover:not(:disabled) { background: #dc262
 body:not(.settings-open) .window-close:active:not(:disabled) { background: #b91c1c; color: #fff; }
 
 body:not(.settings-open) .workspace {
-  background: var(--chrome-canvas);
+  background: color-mix(in srgb, var(--chrome-sidebar) 48%, transparent);
   border-radius: 0;
   box-shadow: none;
 }
 
 body:not(.settings-open) .file-tree-panel {
-  background: var(--chrome-sidebar);
-  border-right-color: var(--chrome-border);
+  background: transparent;
+  border-right: 0;
 }
 
 body:not(.settings-open) .file-tree-header {
-  border-bottom: 1px solid var(--chrome-border);
+  min-height: 50px;
+  padding: 10px 13px 6px 16px;
+  border: 0;
+  color: var(--text);
+}
+
+body:not(.settings-open) .content-stage {
+  margin: 7px 9px 5px 0;
+  border: 1px solid var(--chrome-border);
+  border-radius: 13px;
+  background: var(--chrome-control);
+  box-shadow: 0 2px 9px rgba(15, 23, 42, 0.055);
+}
+
+body:not(.settings-open) .workspace.file-tree-hidden .content-stage {
+  margin-left: 9px;
+}
+
+body:not(.settings-open) .file-tree-empty.is-minimal {
+  place-items: start;
+  margin: 5px 4px;
+  padding: 8px 5px;
+  border: 0;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
+body:not(.settings-open) .project-row {
+  border-radius: 9px;
+}
+
+body:not(.settings-open) .project-row.is-active {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+body:not(.settings-open) .file-tree-row {
+  position: relative;
+  border-radius: 7px;
+}
+
+body:not(.settings-open) .file-tree-row.is-active {
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+  color: var(--chrome-accent-ink);
+}
+
+body:not(.settings-open) .file-tree-row.is-active::before {
+  content: '';
+  position: absolute;
+  inset: 7px auto 7px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
 }
 
 body:not(.settings-open) .content-stage-header {
   min-height: 48px;
-  padding: 7px 14px;
+  padding: 6px 12px;
   gap: 8px;
   background: var(--chrome-commandbar);
   border-bottom: 1px solid var(--chrome-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: none;
 }
 
 body:not(.settings-open) .content-stage-body,
@@ -257,7 +341,7 @@ body:not(.settings-open) .pane-clear-btn {
 body:not(.settings-open) .editor-format-group > button:hover:not(:disabled),
 body:not(.settings-open) .pane-action-btn:hover:not(:disabled) {
   background: var(--chrome-hover);
-  color: var(--primary-deep);
+  color: var(--chrome-accent-ink);
   box-shadow: none;
 }
 
@@ -289,40 +373,82 @@ body:not(.settings-open) .pane-menu-wrap > .pane-action-btn {
   border-radius: 7px;
 }
 
-body:not(.settings-open) .panel-header .output-view-toggle,
-body:not(.settings-open) .content-stage-header .output-view-toggle {
-  border-color: var(--chrome-border);
+body:not(.settings-open) .surface-switch {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--chrome-border);
   border-radius: 8px;
-  background: var(--chrome-control-strong);
-  color: var(--text-muted);
-  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
-body:not(.settings-open) .panel-header .output-view-toggle:hover,
-body:not(.settings-open) .content-stage-header .output-view-toggle:hover {
-  border-color: color-mix(in srgb, var(--primary) 35%, var(--chrome-border));
-  background: var(--chrome-hover);
-  color: var(--primary-deep);
-}
-
-body:not(.settings-open) .output-view-icon {
+body:not(.settings-open) .surface-switch > button {
+  min-width: 44px;
+  min-height: 26px;
+  justify-content: center;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
   background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-body:not(.settings-open) .output-view-state-preview .output-view-icon,
-body:not(.settings-open) .output-view-state-source .output-view-icon {
-  border-color: var(--chrome-border);
+body:not(.settings-open) .surface-switch > button[aria-pressed='true'] {
+  background: var(--chrome-control-strong);
+  color: var(--chrome-accent-ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+body:not(.settings-open) .surface-switch > button:hover:not([aria-pressed='true']) {
+  background: var(--chrome-hover);
+  color: var(--text);
+}
+
+body:not(.settings-open) #quick-export-btn {
+  background: var(--chrome-control-strong);
+  box-shadow: inset 0 0 0 1px var(--chrome-border);
+  font-weight: 650;
+}
+
+body:not(.settings-open) #quick-export-btn:is(:hover, [aria-expanded='true']) {
+  background: var(--chrome-hover);
+  color: var(--chrome-accent-ink);
+}
+
+body:not(.settings-open) :is(.surface-switch button, .open-original-btn, #quick-export-btn):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 body:not(.settings-open) .statusbar {
-  border-top-color: var(--chrome-border);
+  min-height: 25px;
+  padding-inline: 13px;
+  border-top: 0;
   background: var(--chrome-statusbar);
   color: var(--text-muted);
 }
 
-body:not(.settings-open) .file-tree-splitter::after,
+body:not(.settings-open) .file-tree-splitter:not(:hover, .dragging)::after {
+  background: transparent;
+}
+
 body:not(.settings-open) .splitter::after {
   background: var(--chrome-border);
+}
+
+@container editor-pane (max-width: 460px) {
+  body:not(.settings-open) .content-stage-header { gap: 5px; padding-inline: 7px; }
+  body:not(.settings-open) .content-stage-header-spacer { min-width: 2px; }
+  body:not(.settings-open) .open-original-btn > span,
+  body:not(.settings-open) #quick-export-btn > span,
+  body:not(.settings-open) #quick-export-btn > .pane-action-chevron { display: none; }
+  body:not(.settings-open) .open-original-btn,
+  body:not(.settings-open) #quick-export-btn { min-width: 30px; justify-content: center; padding-inline: 6px; }
 }
 
 body:not(.settings-open) .conversion-menu,

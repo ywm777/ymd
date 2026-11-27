@@ -1,4 +1,4 @@
-/** MarkFlow 偏好备份。只包含设置，不包含文档、项目与自定义背景媒体。 */
+/** 阅然 偏好备份。只包含设置，不包含文档、项目与自定义背景媒体。 */
 
 import {
   loadAccessibilityPrefs,
@@ -52,7 +52,7 @@ export function restoreSettingsBackup(value: unknown) {
   if (!value || typeof value !== 'object') throw new Error('备份文件内容无效')
   const backup = value as Partial<SettingsBackup>
   if (backup.kind !== BACKUP_KIND || backup.version !== 1 || !backup.preferences) {
-    throw new Error('这不是受支持的 MarkFlow 设置备份')
+    throw new Error('这不是受支持的 阅然 设置备份')
   }
   const prefs = backup.preferences as Partial<SettingsBackup['preferences']>
   if (!prefs.general || !prefs.appearance || !prefs.editor || !prefs.accessibility || !prefs.import || !prefs.export) {

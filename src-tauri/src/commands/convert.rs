@@ -418,7 +418,8 @@ fn collect_xlsx_images(bytes: &[u8]) -> Result<XlsxImageCollection, String> {
         let mut media_names: Vec<String> = Vec::new();
         for i in 0..archive.len() {
             if let Ok(f) = archive.by_index(i) {
-                let n = f.name().replace('\\', "/");
+                let Ok(name) = f.name() else { continue };
+                let n = name.replace('\\', "/");
                 let lower = n.to_ascii_lowercase();
                 if lower.starts_with("xl/media/")
                     && (lower.ends_with(".png")

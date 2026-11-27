@@ -61,6 +61,7 @@ export function createStatusService(dom: StatusDom): StatusService {
   let busy = false
   let toastTimer: ReturnType<typeof setTimeout> | null = null
   let appDialogResolver: ((value: string | boolean | null) => void) | null = null
+  let appDialogCleanup: (() => void) | null = null
 
   function setStatus(msg: string) {
     dom.statusEl.textContent = msg
@@ -93,6 +94,8 @@ export function createStatusService(dom: StatusDom): StatusService {
   }
 
   function closeAppDialog(result: string | boolean | null) {
+    appDialogCleanup?.()
+    appDialogCleanup = null
     const resolve = appDialogResolver
     appDialogResolver = null
     if (dom.appDialog.open) dom.appDialog.close()
@@ -182,6 +185,7 @@ export function createStatusService(dom: StatusDom): StatusService {
       }
 
       dom.appDialogCancel.addEventListener('click', onCancelClick)
+      appDialogCleanup = cleanup
       dom.appDialogSecondary.addEventListener('click', onSecondaryClick)
       dom.appDialogForm.addEventListener('submit', onSubmit)
       dom.appDialog.addEventListener('cancel', onDialogCancel)

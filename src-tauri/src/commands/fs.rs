@@ -6,9 +6,11 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use tauri::ipc::Response;
 
 static WINDOW_COUNTER: AtomicU64 = AtomicU64::new(1);
+static TEXT_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 /// 在目标文件所在目录写入临时文件，完整落盘后再原子替换目标。
 /// 写入、同步或提交任一步失败时，旧文件保持不变。
@@ -38,6 +40,26 @@ pub fn read_file_bytes(path: String) -> Result<Response, String> {
 /// 写入文本文件
 #[tauri::command]
 pub fn write_text_file(path: String, content: String) -> Result<(), String> {
+    let _guard = TEXT_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    atomic_write(Path::new(&path), content.as_bytes())
+}
+
+/// 保存已打开文件前核对基线；多窗口写入串行化，外部变更不能静默覆盖。
+#[tauri::command]
+pub fn write_text_file_checked(
+    path: String,
+    content: String,
+    expected: String,
+) -> Result<(), String> {
+    let _guard = TEXT_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    let disk = fs::read_to_string(&path)
+        .map_err(|e| format!("原文件无法读取，已停止覆盖。请另存为保留修改：{e}"))?;
+    if disk == content {
+        return Ok(());
+    }
+    if disk != expected {
+        return Err("文件已被其他窗口或软件修改，已停止覆盖。请使用「另存为」保留当前修改，再重新打开原文件。".into());
+    }
     atomic_write(Path::new(&path), content.as_bytes())
 }
 
@@ -165,7 +187,7 @@ pub fn new_window(app: tauri::AppHandle) -> Result<(), String> {
         WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed)
     );
     tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App("index.html".into()))
-        .title("MarkFlow 文档转换工作台")
+        .title("阅然 文档转换工作台")
         .inner_size(1320.0, 820.0)
         .min_inner_size(960.0, 640.0)
         .decorations(false)
@@ -178,7 +200,7 @@ pub fn new_window(app: tauri::AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::atomic_write;
+    use super::{atomic_write, write_text_file_checked};
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -205,5 +227,21 @@ mod tests {
         );
 
         fs::remove_file(path).expect("cleanup test file");
+    }
+
+    #[test]
+    fn checked_save_preserves_external_changes_and_missing_files() {
+        let path = test_path("conflict.md");
+        let name = path.to_string_lossy().to_string();
+        atomic_write(&path, b"external").unwrap();
+        assert!(write_text_file_checked(name.clone(), "mine".into(), "old".into()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        write_text_file_checked(name.clone(), "mine".into(), "external".into()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+        // 另一窗口已经写入相同内容，无需报冲突。
+        write_text_file_checked(name.clone(), "mine".into(), "old".into()).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(write_text_file_checked(name, "mine".into(), "mine".into()).is_err());
+        assert!(!path.exists());
     }
 }

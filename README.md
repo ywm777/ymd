@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="app-icon.png" width="96" alt="MarkFlow logo" />
+<img src="app-icon.png" width="96" alt="阅然 logo" />
 
-# MarkFlow
+# 阅然
 
 本地优先的 Markdown 文档转换与编辑工作台
 
 Markdown、Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB、CSV 和 HTML 的转换、编辑与预览都在一个桌面应用中完成。
 
-[![Version](https://img.shields.io/badge/version-1.1.0-1f7a8c.svg)](https://github.com/ywm777/Markflow/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.2.0-1f7a8c.svg)](https://github.com/ywm777/ymd/releases/latest)
 ![Tauri](https://img.shields.io/badge/desktop-Tauri%20v2-24c8db.svg)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-3a6ea5.svg)
 [![License](https://img.shields.io/badge/license-MIT-4c956c.svg)](LICENSE)
 
-[下载最新版本](https://github.com/ywm777/Markflow/releases/latest) · [核心功能](#核心功能) · [使用方式](#使用方式) · [自行构建](#自行构建)
+[下载最新版本](https://github.com/ywm777/ymd/releases/latest) · [核心功能](#核心功能) · [使用方式](#使用方式) · [自行构建](#自行构建)
 
 </div>
 
@@ -21,9 +21,9 @@ Markdown、Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB、CSV 和
 
 ## 项目简介
 
-MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工具。它提供 Markdown 源码编辑与实时预览，并通过 anydoc 在本地导入 Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 和 CSV；Markdown 仍可导出为 Word 或独立 HTML。
+阅然 是一款面向日常写作、文档整理和格式转换的桌面工具。它提供 Markdown 源码编辑与实时预览，并通过 anydoc 在本地导入 Word、PowerPoint、Excel、PDF、OpenDocument、RTF、EPUB 和 CSV；Markdown 仍可导出为 Word 或独立 HTML。
 
-当前源码版本为 `1.1.0`。文档转换、预览和外观设置均在本机运行，文件不会上传到服务端。
+当前源码版本为 `1.2.0`。文档转换、预览和外观设置均在本机运行，文件不会上传到服务端。
 
 ## 核心功能
 
@@ -71,7 +71,7 @@ MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工�
 ### 桌面集成
 
 - 自动恢复上次编辑内容和文件名。
-- 可将 MarkFlow 加入 `.md` 文件右键“打开方式”。
+- 可将 阅然 加入 `.md` 文件右键“打开方式”。
 - 可注册为 Markdown 默认应用，并跳转至 Windows 系统设置确认默认程序。
 - 双击 `.md` 文件或通过右键菜单打开时，文件会直接载入编辑区。
 
@@ -79,7 +79,7 @@ MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工�
 
 ### 编辑与实时预览
 
-![MarkFlow 主界面](docs/screenshots/01-main.png)
+![阅然 主界面](docs/screenshots/01-main.png)
 
 ### Word 转 Markdown
 
@@ -91,16 +91,18 @@ MarkFlow 是一款面向日常写作、文档整理和格式转换的桌面工�
 
 ## 下载与使用
 
-前往 [GitHub Releases](https://github.com/ywm777/Markflow/releases/latest) 下载对应平台的安装包。
+前往 [GitHub Releases](https://github.com/ywm777/ymd/releases/latest) 下载对应平台的安装包。
 
 | 平台 | 文件名格式 |
 | --- | --- |
-| Windows x64 | `MarkFlow_<version>_x64-setup.exe` |
-| Windows x64 | `MarkFlow_<version>_x64_en-US.msi` |
-| macOS Apple Silicon | `MarkFlow_<version>_aarch64.dmg` |
-| macOS Intel | `MarkFlow_<version>_x64.dmg` |
+| Windows x64 | `Yueran_<version>_x64-setup.exe` |
+| Windows x64 | `阅然_<version>_x64_en-US.msi` |
+| macOS Apple Silicon | `阅然_<version>_aarch64.dmg` |
+| macOS Intel | `阅然_<version>_x64.dmg` |
 
 Windows 10/11 通常已内置 WebView2。少数旧系统如缺少该运行时，可从 [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) 安装。
+
+从 1.2.0 起，Windows 用户可在「设置 → 关于 → 检查更新」安装后续版本。旧版需先下载完整安装包。版本发布与签名说明见 [发布维护](docs/releases.md)。
 
 首次打开后，可通过右上角“设置 -> 外观设置”配置背景、透明度、字体颜色和模糊效果。
 
@@ -129,7 +131,7 @@ Windows 10/11 通常已内置 WebView2。少数旧系统如缺少该运行时，
 
 ### 环境要求
 
-- Node.js `20` 或更高版本。
+- Node.js `24.14.0`（见 `.node-version`，本地与 CI 使用相同版本；测试直接执行 TypeScript）。
 - Rust stable 工具链和 Cargo。
 - Windows 构建需安装 WebView2 运行时。
 
@@ -165,7 +167,7 @@ npm run tauri -- build --bundles nsis
 Windows NSIS 安装程序输出至：
 
 ```text
-src-tauri/target/release/bundle/nsis/MarkFlow_1.1.0_x64-setup.exe
+src-tauri/target/release/bundle/nsis/阅然_1.2.0_x64-setup.exe
 ```
 
 ## 项目结构

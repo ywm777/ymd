@@ -22,8 +22,8 @@ export type LayoutDom = {
   fileTreeToggleBtn: HTMLButtonElement
   workspace: HTMLElement
   fileTreeSplitter: HTMLElement
-  /** 单区源码/预览切换（与 output-view-toggle 同款） */
-  surfaceToggle?: HTMLButtonElement
+  surfaceEditorBtn: HTMLButtonElement
+  surfacePreviewBtn: HTMLButtonElement
 }
 
 export type LayoutDeps = {
@@ -79,22 +79,8 @@ export function createLayoutController(dom: LayoutDom, deps: LayoutDeps = {}): L
   }
 
   function syncSurfaceToggle() {
-    const btn = dom.surfaceToggle
-    if (!btn) return
-    btn.hidden = false
-    btn.setAttribute('aria-hidden', 'false')
-    // data-view：preview | source，与既有 output-view-toggle 样式一致
-    const view = mainSurface === 'editor' ? 'source' : 'preview'
-    btn.dataset.view = view
-    const isSource = view === 'source'
-    btn.setAttribute('aria-pressed', String(isSource))
-    btn.setAttribute(
-      'aria-label',
-      isSource
-        ? '当前为源码，点击切换至预览'
-        : '当前为预览，点击切换至源码',
-    )
-    btn.title = isSource ? '切换至预览' : '切换至源码'
+    dom.surfaceEditorBtn.setAttribute('aria-pressed', String(mainSurface === 'editor'))
+    dom.surfacePreviewBtn.setAttribute('aria-pressed', String(mainSurface === 'preview'))
   }
 
   function applyLayoutChrome() {
@@ -188,9 +174,8 @@ export function createLayoutController(dom: LayoutDom, deps: LayoutDeps = {}): L
       }
     })
 
-    dom.surfaceToggle?.addEventListener('click', () => {
-      toggleMainSurface()
-    })
+    dom.surfaceEditorBtn.addEventListener('click', () => setMainSurface('editor'))
+    dom.surfacePreviewBtn.addEventListener('click', () => setMainSurface('preview'))
   }
 
   return {

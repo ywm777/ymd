@@ -15,6 +15,10 @@ on:
 permissions:
   contents: write   # 创建 / 上传 Release 资源所需
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release_metadata:
     name: validate release version
@@ -23,6 +27,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       notes: ${{ steps.release_notes.outputs.notes }}
+      publish_required: ${{ steps.release_state.outputs.publish_required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,8 +41,20 @@ jobs:
             echo "Release tag must use vX.Y.Z, for example v1.0.0."
             exit 1
           fi
+          node -e 'const v = process.env.RELEASE_TAG.slice(1); const fs = require("node:fs"); if (require("./package.json").version !== v || require("./src-tauri/tauri.conf.json").version !== v || !fs.readFileSync("src-tauri/Cargo.toml", "utf8").split("[build-dependencies]")[0].split(/\r?\n/).includes(`version = "${v}"`)) throw new Error("Release version does not match the tagged source");'
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - id: release_state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
+            echo "publish_required=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish_required=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - id: release_notes
         env:
@@ -54,8 +71,26 @@ jobs:
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
-  publish:
+  security:
+    name: release dependency security
     needs: release_metadata
+    if: needs.release_metadata.outputs.publish_required == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release_metadata.outputs.tag }}
+      - uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: src-tauri
+
+  publish:
+    needs: [release_metadata, security]
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -63,7 +98,7 @@ jobs:
       matrix:
         include:
           # Windows x64
-          - { runner: windows-latest,  target: x86_64-pc-windows-msvc,  label: windows-x64, args: '--bundles nsis' }
+          - { runner: windows-latest,  target: x86_64-pc-windows-msvc,  label: windows-x64, args: '--config src-tauri/tauri.release.conf.json --bundles nsis' }
           # macOS（Apple Silicon + Intel）
           - { runner: macos-latest,    target: aarch64-apple-darwin,    label: macos-arm64, args: '' }
           - { runner: macos-latest,    target: x86_64-apple-darwin,     label: macos-x64, args: '' }
@@ -76,7 +111,7 @@ jobs:
       - name: 安装 Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
 
       - name: 安装 Rust 工具链（含目标平台）
         uses: dtolnay/rust-toolchain@stable
@@ -87,23 +122,65 @@ jobs:
         run: npm ci
 
       - name: 发布前质量门禁
+        shell: bash
         run: |
+          set -euo pipefail
+          npm audit --registry=https://registry.npmjs.org --omit=dev --audit-level=moderate
           npm run typecheck
           npm test
-          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
-          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
 
-      - name: 构建并发布
+      - name: 构建并上传发布草稿
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.label == 'windows-x64' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         with:
           tagName: ${{ needs.release_metadata.outputs.tag }}
-          releaseName: ${{ needs.release_metadata.outputs.version }}
+          releaseName: 阅然 ${{ needs.release_metadata.outputs.version }}
           releaseBody: ${{ needs.release_metadata.outputs.notes }}
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
+          assetNamePattern: Yueran_[version]_[arch][setup][ext]
+          includeUpdaterJson: ${{ matrix.label == 'windows-x64' }}
+          updaterJsonPreferNsis: true
           args: --target ${{ matrix.target }} ${{ matrix.args }}
+
+  finalize:
+    name: verify update manifest and publish
+    needs: [release_metadata, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release_metadata.outputs.tag }}
+      - name: 核对 Windows 更新资源并发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release_metadata.outputs.tag }}
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          gh release download "$RELEASE_TAG" --pattern latest.json --dir "$dir"
+          gh release view "$RELEASE_TAG" --json assets > "$dir/assets.json"
+          node --input-type=module - "$dir" <<'JS'
+          import { readFileSync } from 'node:fs';
+          const dir = process.argv[2];
+          const json = (name) => JSON.parse(readFileSync(`${dir}/${name}.json`, 'utf8'));
+          const manifest = json('latest');
+          const asset = manifest.platforms?.['windows-x86_64'];
+          const tag = process.env.RELEASE_TAG;
+          const prefix = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}/`;
+          if (manifest.version !== tag.slice(1) || !asset?.signature || !asset.url.startsWith(prefix)
+            || !asset.url.endsWith('-setup.exe')) throw new Error('Invalid Windows updater manifest');
+          const trustedComment = Buffer.from(asset.signature, 'base64').toString('utf8').split(/\r?\n/)[2];
+          if (!trustedComment?.split('\t').includes(`version:${manifest.version}`))
+            throw new Error('The updater signature must include the release version');
+          const name = decodeURIComponent(asset.url.slice(prefix.length));
+          if (!json('assets').assets.some((entry) => entry.name === name && entry.size > 0))
+            throw new Error('The updater installer is missing from the release');
+          JS
+          gh release edit "$RELEASE_TAG" --draft=false --latest

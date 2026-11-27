@@ -19,7 +19,7 @@ import { sanitizeHtml } from '../lib/markdown'
 import { hydrateDocumentImagesLazily } from '../lib/lazy-document-images'
 import { fileNameFromPath } from '../lib/path'
 import { readTextFile, getLaunchFile, errMsg } from '../services/fs'
-import { resolveRelativePath, readFileBytes } from '../lib/io'
+import { openOriginalDocument, resolveRelativePath, readFileBytes } from '../lib/io'
 import { isRelativeImageSource, imageMimeType } from '../features/preview/images'
 import {
   canUseNativeEngine,
@@ -43,6 +43,8 @@ import {
 } from '../core/document'
 import { documentKindLabel, importFileKind } from '../core/file-kinds'
 import type { EditorPort } from '../features/editor/editor-port'
+import { loadRecovery, recoveryNeedsAttention, removeRecovery } from '../core/recovery'
+import { createReadingPosition } from './reading-position'
 
 export type DocumentSessionDom = {
   editor: EditorPort
@@ -52,6 +54,7 @@ export type DocumentSessionDom = {
   windowDocumentTitle: HTMLElement
   windowDocumentTitleInput: HTMLInputElement
   sourceTypeBadge: HTMLElement
+  openOriginalBtn: HTMLButtonElement
   sourceView: HTMLElement
   sourceViewContent: HTMLElement
   preview: HTMLElement
@@ -76,6 +79,7 @@ export type DocumentSessionDeps = {
   importDroppedPath: (path: string) => Promise<boolean>
   /** 单实例再次打开文件前复用统一文档离开守卫。 */
   confirmDocumentLeave?: (actionLabel: string) => Promise<boolean>
+  chooseRecovery?: (path: string, diskChanged: boolean) => Promise<'restore' | 'disk' | 'cancel'>
   /**
    * 系统「打开方式 / 双击文件」进入时应用文档优先布局
    * （收起文件树、退出阅读模式等；由 layout 实现）
@@ -104,6 +108,7 @@ export type DocumentSession = {
   setCurrentFile: (path: string | null) => void
   closeCurrentDocument: (options?: { status?: string }) => void
   setMarkdown: (value: string) => void
+  openMarkdownContent: (path: string, disk: string | null) => Promise<boolean>
   renderOnly: (options?: { immediate?: boolean }) => void
   updateCount: () => void
   isSourceModeActive: () => boolean
@@ -133,6 +138,7 @@ export type DocumentSession = {
   openExternalFile: (path: string) => Promise<void>
   updateSourceDocumentPath: (path: string, name: string) => void
   setupTitleEditing: () => void
+  flushReadingPosition: () => void
 }
 
 export function createDocumentSession(
@@ -144,6 +150,25 @@ export function createDocumentSession(
   let currentFile: string | null = doc.currentFile
   let draftFileName = doc.draftFileName
   let sourceDocument: SourceDocument | null = doc.sourceDocument
+  const readingPosition = createReadingPosition({
+    editor: dom.editor.getScrollEl(),
+    preview: dom.preview,
+    source: dom.sourceView,
+  })
+  let scrollResetVersion = 0
+
+  dom.openOriginalBtn.addEventListener('click', async () => {
+    const path = sourceDocument?.path
+    if (!path || !isTauri()) return
+    dom.openOriginalBtn.disabled = true
+    try {
+      await openOriginalDocument(path)
+    } catch (error) {
+      deps.showToast(`打开原件失败：${errMsg(error)}`, 'error')
+    } finally {
+      dom.openOriginalBtn.disabled = false
+    }
+  })
 
   function draftSaveFileName() {
     return buildDraftSaveFileName(draftFileName)
@@ -192,8 +217,8 @@ export function createDocumentSession(
     }
     dom.windowDocumentTitle.hidden = false
     dom.windowDocumentTitleInput.hidden = true
-    document.title = display || 'MarkFlow'
-    if (isTauri()) void getCurrentWindow().setTitle(display || 'MarkFlow').catch(() => undefined)
+    document.title = display || '阅然'
+    if (isTauri()) void getCurrentWindow().setTitle(display || '阅然').catch(() => undefined)
   }
 
   function setCurrentFile(path: string | null) {
@@ -227,6 +252,7 @@ export function createDocumentSession(
   }
 
   function closeCurrentDocument(options: { status?: string } = {}) {
+    readingPosition.pause()
     deps.cancelDiskSave()
     if (sourceDocument) {
       sourceDocument = null
@@ -335,22 +361,28 @@ export function createDocumentSession(
     }, delay)
   }
 
-  /** 载入/转换后强制回到文首 */
-  function resetEditorPreviewToTop() {
+  function resetScrollThenRestore(restore: () => void) {
+    const version = ++scrollResetVersion
     dom.editor.setSelection(0, 0, { focus: false })
-    dom.editor.setScrollTop(0)
-    dom.preview.scrollTop = 0
-    requestAnimationFrame(() => {
+    const reset = () => {
       dom.editor.setScrollTop(0)
       dom.preview.scrollTop = 0
+      dom.sourceView.scrollTop = 0
+    }
+    reset()
+    requestAnimationFrame(() => {
+      if (version !== scrollResetVersion) return
+      reset()
       requestAnimationFrame(() => {
-        dom.editor.setScrollTop(0)
-        dom.preview.scrollTop = 0
+        if (version !== scrollResetVersion) return
+        reset()
+        restore()
       })
     })
   }
 
   function setMarkdown(value: string) {
+    const restore = readingPosition.begin(sourceDocument?.path ?? currentFile, sourceDocument !== null)
     // 防御：原生转换偶发缺字段时不要对 undefined 取 .length
     const text = typeof value === 'string' ? value : String(value ?? '')
     markdown = text
@@ -368,7 +400,7 @@ export function createDocumentSession(
       console.error('[session] renderPreview failed', err)
     }
     try {
-      resetEditorPreviewToTop()
+      resetScrollThenRestore(restore)
       updateCount({ immediate: text.length < 20_000 })
     } catch (err) {
       console.error('[session] updateCount failed', err)
@@ -419,6 +451,7 @@ export function createDocumentSession(
     const inSource = isSourceModeActive()
     dom.editorPanel.classList.toggle('is-source-mode', inSource)
     dom.sourceTypeBadge.hidden = !inSource
+    dom.openOriginalBtn.hidden = !sourceDocument?.path || !isTauri()
     dom.sourceView.hidden = !inSource
 
     if (sourceDocument) {
@@ -430,7 +463,7 @@ export function createDocumentSession(
         : sourceDocument.kind
       dom.sourceTypeBadge.textContent = sourceLabel
       dom.sourceView.dataset.sourceKind = sourceViewKind
-      dom.sourceView.setAttribute('aria-label', `${sourceLabel} 原文预览`)
+      dom.sourceView.setAttribute('aria-label', `${sourceLabel} 内容预览`)
     } else {
       dom.sourceTypeBadge.textContent = ''
       delete dom.sourceView.dataset.sourceKind
@@ -447,6 +480,10 @@ export function createDocumentSession(
   }
 
   function clearSourceDocument() {
+    if (sourceDocument) {
+      readingPosition.pause()
+      ++scrollResetVersion
+    }
     sourceDocument = null
     doc.sourceDocument = null
     syncSourceModeUi()
@@ -464,6 +501,8 @@ export function createDocumentSession(
     statusMessage?: string
     toastMessage?: string
   }) {
+    readingPosition.pause()
+    ++scrollResetVersion
     sourceDocument = {
       kind: options.kind,
       name: options.name,
@@ -485,6 +524,7 @@ export function createDocumentSession(
     const sourcePath = options.path ?? null
     // 大文档：先切源码态，正文/预览延后一帧，避免和转换结果一起堵死 UI
     requestAnimationFrame(() => {
+      if (sourceDocument !== openedSource) return
       setMarkdown(mdText)
       try {
         // 源预览 HTML 过大时只挂摘要，避免 innerHTML 卡死
@@ -510,17 +550,12 @@ export function createDocumentSession(
       ) {
         void loadAnydocImagesInBackground(openedSource)
       }
-      dom.sourceView.scrollTop = 0
     })
     // 原文视图滚动容器是 .source-view，导入后也应回到顶部
     dom.sourceView.scrollTop = 0
     syncSourceModeUi()
     // 导入 Office 后强制源码表面，显示 Word/Excel 原文 HTML（可滚动）
     deps.ensureEditorSurface?.()
-    requestAnimationFrame(() => {
-      dom.sourceView.scrollTop = 0
-    })
-    resetEditorPreviewToTop()
     if (options.statusMessage) deps.setStatus(options.statusMessage)
     if (options.toastMessage) deps.showToast(options.toastMessage, 'success')
   }
@@ -669,6 +704,37 @@ export function createDocumentSession(
     }
   }
 
+  async function openMarkdownContent(path: string, disk: string | null): Promise<boolean> {
+    let recovery = null
+    try { recovery = await loadRecovery(path) } catch {
+      deps.showToast('恢复副本暂时无法读取，原文件不受影响', 'info')
+    }
+    let value = disk
+    let baseline = disk
+    if (recoveryNeedsAttention(recovery, disk) && recovery) {
+      const decision = await deps.chooseRecovery?.(path, disk !== recovery.baseline) ?? 'cancel'
+      if (decision === 'cancel') return false
+      if (decision === 'restore') {
+        value = recovery.markdown
+        baseline = recovery.baseline
+      } else {
+        await removeRecovery(path, recovery.markdown)
+      }
+    } else if (recovery && recovery.markdown === disk) {
+      await removeRecovery(path, recovery.markdown)
+    }
+    if (value === null) return false
+    clearSourceDocument()
+    setCurrentFile(path)
+    setMarkdown(value)
+    deps.markDiskSaveBaseline(path, baseline ?? '')
+    doc.markDiskBaseline(path, baseline ?? '')
+    // 恢复只回到编辑器，不因为加载动作自动覆盖原文件。
+    deps.cancelDiskSave()
+    if (value !== disk) deps.showToast('已恢复未保存修改，原文件尚未改动', 'info')
+    return true
+  }
+
   async function restoreSession(): Promise<string | null> {
     const saved = readStoredSessionMeta()
     if (!saved) {
@@ -680,14 +746,14 @@ export function createDocumentSession(
     const savedFile = typeof saved.currentFile === 'string' ? saved.currentFile : null
 
     if (savedFile && isTauri()) {
+      let text: string | null = null
       try {
-        const text = await readTextFile(savedFile)
-        setCurrentFile(savedFile)
-        setMarkdown(text)
-        return `已恢复上次文件：${savedFile}`
+        text = await readTextFile(savedFile)
       } catch {
-        // 文件可能已移动/删除，继续尝试草稿正文
+        // 原文件消失时，仍尝试独立恢复副本。
       }
+      if (await openMarkdownContent(savedFile, text)) return `已恢复上次文档：${savedFile}`
+      return null
     }
 
     let body: string | null = null
@@ -701,8 +767,8 @@ export function createDocumentSession(
     if (body == null && typeof saved.markdown === 'string') body = saved.markdown
 
     if (body != null && body.trim()) {
-      setMarkdown(body)
       setCurrentFile(savedFile)
+      setMarkdown(body)
       if (savedFile) return `原文件不可用，已恢复上次编辑内容：${savedFile}`
       return '已恢复未保存草稿'
     }
@@ -711,16 +777,15 @@ export function createDocumentSession(
     return null
   }
 
-  /** 带文件启动后的统一收尾：文档布局 + 文首 + 焦点编辑区 */
+  /** 带文件启动后应用文档布局；滚动位置由载入流程恢复。 */
   function finishExternalFileOpen() {
     deps.applyExternalFileOpenLayout?.()
     deps.closeFindReplace()
-    resetEditorPreviewToTop()
-    // 双 rAF 后再 focus，避免与 setValue scroll top 抢滚动
+    if (!currentFile || sourceDocument) return
+    const openedPath = currentFile
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        resetEditorPreviewToTop()
-        dom.editor.setSelection(0, 0, { focus: true, scrollIntoView: false })
+        if (currentFile !== openedPath || sourceDocument) return
         dom.editor.focus({ preventScroll: true })
       })
     })
@@ -738,9 +803,7 @@ export function createDocumentSession(
     if (!kind) throw new Error('暂不支持此文档格式')
     if (deps.confirmDocumentLeave && !(await deps.confirmDocumentLeave('打开另一份文档'))) return
     const text = await readTextFile(path)
-    clearSourceDocument()
-    setCurrentFile(path)
-    setMarkdown(text)
+    if (!(await openMarkdownContent(path, text))) return
     finishExternalFileOpen()
     deps.setStatus(`已打开 ${currentFile}`)
   }
@@ -828,6 +891,7 @@ export function createDocumentSession(
     setCurrentFile,
     closeCurrentDocument,
     setMarkdown,
+    openMarkdownContent,
     renderOnly,
     updateCount,
     isSourceModeActive,
@@ -841,5 +905,6 @@ export function createDocumentSession(
     openExternalFile,
     updateSourceDocumentPath,
     setupTitleEditing,
+    flushReadingPosition: readingPosition.flush,
   }
 }

@@ -50,6 +50,7 @@ export type SettingsWorkspaceDeps = {
   resetAppearance: () => Promise<void>
   reloadAppearance: () => Promise<void>
   getMarkdown: () => string
+  prepareUpdate: () => Promise<boolean>
   appConfirm: (message: string, options?: {
     title?: string
     confirmText?: string
@@ -506,7 +507,7 @@ export function createSettingsWorkspaceController(
         const url = URL.createObjectURL(blob)
         const link = document.createElement('a')
         link.href = url
-        link.download = `markflow-settings-${new Date().toISOString().slice(0, 10)}.json`
+        link.download = `阅然-设置备份-${new Date().toISOString().slice(0, 10)}.json`
         link.click()
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
         announceOperation('设置备份已导出')
@@ -556,7 +557,7 @@ export function createSettingsWorkspaceController(
           } else if (button.dataset.setting === 'default-app') {
             await registerMdHandler()
             await openDefaultAppsSettings()
-            deps.setStatus('请在系统“默认应用”里把 .md 设为 MarkFlow')
+            deps.setStatus('请在系统“默认应用”里把 .md 设为 阅然')
             announceOperation('已打开系统设置')
           }
         } catch (error) {
@@ -630,7 +631,15 @@ export function createSettingsWorkspaceController(
     setupMaintenanceActions()
     setupAssociationActions()
     setupResetAll()
-    setupAboutPage(dom.settingsWorkspace, { setStatus: deps.setStatus, showToast: deps.showToast })
+    setupAboutPage(dom.settingsWorkspace, {
+      setStatus: deps.setStatus,
+      showToast: deps.showToast,
+      prepareUpdate: deps.prepareUpdate,
+      confirmUpdate: (version) => deps.appConfirm(
+        `下载并安装阅然 ${version}？开始安装前会处理未保存的修改，安装完成后阅然会重新启动。`,
+        { title: '安装新版阅然', confirmText: '下载并安装', cancelText: '稍后' },
+      ),
+    })
     setupRadioKeyboard('[data-appearance-theme]')
     setupRadioKeyboard('[data-background-material]')
     setupRadioKeyboard('[data-interface-density]')

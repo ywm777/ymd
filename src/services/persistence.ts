@@ -5,10 +5,19 @@ import {
   buildSessionMeta,
   writeSessionMeta,
   saveSessionMarkdown,
-} from '../core/session'
-import { fileNameFromPath } from '../lib/path'
-import { writeTextFile } from '../lib/io'
-import { errMsg } from './fs'
+} from '../core/session.ts'
+import { saveRecovery, removeRecovery, type RecoverySnapshot } from '../core/recovery.ts'
+import { fileNameFromPath } from '../lib/path.ts'
+import { writeTextFileChecked } from '../lib/io.ts'
+
+type PersistenceIo = {
+  isDesktop: () => boolean
+  writeChecked: typeof writeTextFileChecked
+  saveRecovery: (snapshot: RecoverySnapshot) => Promise<void>
+  removeRecovery: typeof removeRecovery
+  writeSessionMeta: typeof writeSessionMeta
+  saveSessionMarkdown: typeof saveSessionMarkdown
+}
 
 export type PersistenceDeps = {
   getCurrentFile: () => string | null
@@ -20,6 +29,8 @@ export type PersistenceDeps = {
   isFileAutoSaveEnabled?: () => boolean
   setStatus: (msg: string) => void
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void
+  /** I/O 端口支持真实行为测试，不依赖运行中的桌面窗口。 */
+  io?: Partial<PersistenceIo>
 }
 
 export type PersistenceService = {
@@ -36,9 +47,14 @@ export type PersistenceService = {
   /** 切换文件 / 关闭文档时取消挂起写盘 */
   cancelDiskSave: () => void
   warnPersistFailure: (reason: string) => void
+  discardRecovery: () => Promise<void>
 }
 
 export function createPersistenceService(deps: PersistenceDeps): PersistenceService {
+  const io: PersistenceIo = {
+    isDesktop: isTauri, writeChecked: writeTextFileChecked,
+    saveRecovery, removeRecovery, writeSessionMeta, saveSessionMarkdown, ...deps.io,
+  }
   let persistTimer: ReturnType<typeof setTimeout> | null = null
   let persistInFlight: Promise<void> | null = null
   let diskSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -46,6 +62,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
   let lastDiskSavedText: string | null = null
   let lastDiskSavedPath: string | null = null
   let lastPersistWarningAt = 0
+  let blockedSavePath: string | null = null
 
   function warnPersistFailure(reason: string) {
     const now = Date.now()
@@ -67,6 +84,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     persistInFlight = (async () => {
       const value = deps.getEditorValue()
       const sourceMode = deps.isSourceMode()
+      const path = deps.getCurrentFile()
       const meta = buildSessionMeta({
         currentFile: deps.getCurrentFile(),
         draftFileName: deps.getDraftFileName(),
@@ -76,16 +94,16 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
         sourceMode,
       })
       try {
-        writeSessionMeta(meta)
-      } catch {
-        warnPersistFailure('本地元数据写入失败（可能超出容量）')
-        return
-      }
-      try {
-        if (meta.contentInDb) await saveSessionMarkdown(value)
-        else await saveSessionMarkdown(null)
-      } catch {
-        warnPersistFailure('正文写入失败')
+        if (path && !sourceMode && lastDiskSavedPath === path && lastDiskSavedText !== null
+          && lastDiskSavedText !== value) {
+          await io.saveRecovery({ path, markdown: value, baseline: lastDiskSavedText, updatedAt: Date.now() })
+        }
+        if (meta.contentInDb) await io.saveSessionMarkdown(value)
+        io.writeSessionMeta(meta)
+        if (!meta.contentInDb) await io.saveSessionMarkdown(null)
+      } catch (error) {
+        warnPersistFailure('恢复内容写入失败，请及时手动保存或导出')
+        throw error
       }
     })()
     try {
@@ -98,13 +116,14 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
   function schedulePersist() {
     if (persistTimer) clearTimeout(persistTimer)
     persistTimer = setTimeout(() => {
-      void flushPersist()
+      void flushPersist().catch(() => undefined)
     }, 400)
     // 已打开本地 .md 时，同时把正文写回磁盘
     scheduleDiskSave()
   }
 
   function markDiskSaveBaseline(path: string | null, content?: string) {
+    blockedSavePath = null
     lastDiskSavedPath = path
     lastDiskSavedText = path == null ? null : (content ?? deps.getEditorValue())
   }
@@ -129,7 +148,7 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
   }
 
   function scheduleDiskSave() {
-    if (!deps.getCurrentFile() || !isTauri()) return
+    if (!deps.getCurrentFile() || !io.isDesktop() || deps.getCurrentFile() === blockedSavePath) return
     if (deps.isFileAutoSaveEnabled && !deps.isFileAutoSaveEnabled()) return
     // Office 原文态不写盘（currentFile 本就应为 null；双保险）
     if (deps.isSourceMode()) return
@@ -147,7 +166,8 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
       diskSaveTimer = null
     }
     const path = deps.getCurrentFile()
-    if (!path || !isTauri()) return
+    if (!path || !io.isDesktop()) return
+    if (!options.force && path === blockedSavePath) return
     if (!options.force && deps.isFileAutoSaveEnabled && !deps.isFileAutoSaveEnabled()) return
     if (deps.isSourceMode()) return
 
@@ -171,15 +191,27 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
 
     diskSaveInFlight = (async () => {
       try {
-        await writeTextFile(path, value)
+        if (lastDiskSavedPath !== path || lastDiskSavedText === null) {
+          throw new Error('缺少原文件基线，请另存为保留内容')
+        }
+        const baseline = lastDiskSavedText
+        // 手动保存也先保留恢复副本，磁盘冲突或权限错误时仍能找回正文。
+        if (value !== baseline) {
+          try { await io.saveRecovery({ path, markdown: value, baseline, updatedAt: Date.now() }) }
+          catch { warnPersistFailure('恢复副本不可用，正在尝试直接保存原文件') }
+        }
+        await io.writeChecked(path, value, baseline)
         // 保存过程中若用户又切了文件，不要把旧路径记成已同步
         if (deps.getCurrentFile() === path) {
           lastDiskSavedPath = path
           lastDiskSavedText = value
+          blockedSavePath = null
           deps.setStatus(`已自动保存 ${fileNameFromPath(path)}`)
         }
+        try { await io.removeRecovery(path, value) } catch { warnPersistFailure('恢复副本清理失败，原文件已保存') }
       } catch (error) {
-        const message = `自动保存失败：${errMsg(error)}`
+        blockedSavePath = path
+        const message = `保存已暂停：${error instanceof Error ? error.message : String(error)}`
         deps.setStatus(message)
         deps.showToast(message, 'error')
         if (options.throwOnError) throw error
@@ -193,6 +225,15 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     }
   }
 
+  async function discardRecovery() {
+    const path = deps.getCurrentFile()
+    if (path) await io.removeRecovery(path, deps.getEditorValue())
+    else {
+      io.writeSessionMeta(buildSessionMeta({ currentFile: null, draftFileName: '新建文件', value: '' }))
+      await io.saveSessionMarkdown(null)
+    }
+  }
+
   return {
     schedulePersist,
     flushPersist,
@@ -202,5 +243,6 @@ export function createPersistenceService(deps: PersistenceDeps): PersistenceServ
     isDirty,
     cancelDiskSave,
     warnPersistFailure,
+    discardRecovery,
   }
 }

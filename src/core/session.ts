@@ -1,7 +1,7 @@
 /** 会话草稿持久化：localStorage 元数据 + IndexedDB 大正文（无 DOM） */
 
-import { migrateLocalStorageKey, readLocalStorage } from '../lib/storage'
-import { shouldStoreSessionBody } from './session-policy'
+import { migrateLocalStorageKey, readLocalStorage } from '../lib/storage.ts'
+import { shouldStoreSessionBody } from './session-policy.ts'
 
 export const STATE_KEY = 'markflow:lastState'
 export const LEGACY_STATE_KEY = 'exchangemd:lastState'

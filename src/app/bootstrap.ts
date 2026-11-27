@@ -156,6 +156,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       windowDocumentTitle: dom.windowDocumentTitle,
       windowDocumentTitleInput: dom.windowDocumentTitleInput,
       sourceTypeBadge: dom.sourceTypeBadge,
+      openOriginalBtn: dom.openOriginalBtn,
       sourceView: dom.sourceView,
       sourceViewContent: dom.sourceViewContent,
       preview: dom.preview,
@@ -181,7 +182,17 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       ensureEditorSurface: () => bridge.ensureEditorSurface(),
       emitDocumentChanged: (payload) => events.emit('document:changed', payload),
       emitDocumentClosed: () => events.emit('document:closed'),
-      emitSourceModeChanged: (payload) => events.emit('source-mode:changed', payload),
+      emitSourceModeChanged: (payload) => {
+        dom.surfaceEditorBtn.textContent = payload.active ? '内容' : '源码'
+        events.emit('source-mode:changed', payload)
+      },
+      chooseRecovery: async (path, diskChanged) => {
+        const decision = await appDecision(
+          `${path}\n发现未保存的编辑内容。${diskChanged ? '磁盘文件也已变化；恢复后请另存为，避免覆盖外部修改。' : '恢复只载入编辑器，不立即写回原文件。'}\n使用磁盘版本会丢弃这份恢复副本。`,
+          { title: '发现未保存的修改', confirmText: '恢复修改', secondaryText: '使用磁盘版本', cancelText: '取消打开' },
+        )
+        return decision === 'confirm' ? 'restore' : decision === 'secondary' ? 'disk' : 'cancel'
+      },
     },
   )
 
@@ -208,6 +219,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
     getCurrentFile: () => session.getCurrentFile(),
     isFileAutoSaveEnabled: () => loadGeneralPrefs().autoSaveFiles,
     flushPersist: () => persistence.flushPersist(),
+    discardRecovery: () => persistence.discardRecovery(),
     flushDiskSave: (options) => persistence.flushDiskSave(options),
     saveCurrentDocument: () => bridge.saveCurrentDocument(),
     appDecision,
@@ -305,6 +317,7 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       setDraftFileName: (value) => session.setDraftFileName(value),
       draftSaveFileName: () => session.draftSaveFileName(),
       getOfficeSourcePath: () => session.getSourceDocument()?.path ?? null,
+      openMarkdownContent: (path, text) => session.openMarkdownContent(path, text),
       getOfficeSourceKind: () => session.getSourceDocument()?.kind ?? null,
       getEmbeddedDocumentImages: () => session.getSourceDocument()?.embeddedImages ?? [],
       openOfficeSource: (options) => session.openOfficeSource(options),
@@ -316,6 +329,10 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       showToast,
       confirmDocumentLeave: (actionLabel) => bridge.confirmDocumentLeave(actionLabel),
       syncEditorMarkdown: (value) => session.setMarkdownState(value),
+      confirmImageRetry: (message) => appConfirm(`${message}\n\n修复图片路径或目录权限后，可以重试。`, {
+        title: '图片尚未完整导出', confirmText: '重试', cancelText: '取消导出',
+      }),
+      saveBoundMarkdown: () => persistence.flushDiskSave({ force: true, throwOnError: true }),
     },
   )
   bridge.importDroppedPath = importExportCtl.importDroppedPath
@@ -442,7 +459,8 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       fileTreeToggleBtn: dom.fileTreeToggleBtn,
       workspace: dom.workspace,
       fileTreeSplitter: dom.fileTreeSplitter,
-      surfaceToggle: dom.surfaceToggle,
+      surfaceEditorBtn: dom.surfaceEditorBtn,
+      surfacePreviewBtn: dom.surfacePreviewBtn,
     },
     {
       onLayoutMetricsChanged: () => bridge.invalidateScrollMetrics(),
@@ -508,6 +526,11 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
       resetAppearance: () => appearanceCtl.resetAppearance({ offerUndo: false }),
       reloadAppearance: () => appearanceCtl.reloadAppearance(),
       getMarkdown: () => session.getMarkdown(),
+      prepareUpdate: async () => {
+        const allowed = await documentLeaveGuard.requestLeave('安装更新')
+        if (allowed) session.flushReadingPosition()
+        return allowed
+      },
       appConfirm,
     },
   )
@@ -546,7 +569,8 @@ export function createAppRuntime(dom: AppDom): AppRuntime {
     requestWindowClose: async () => {
       setStatus('正在安全保存并关闭…')
       const allowed = await documentLeaveGuard.requestLeave('关闭窗口')
-      if (!allowed) setStatus('已取消关闭')
+      if (allowed) session.flushReadingPosition()
+      else setStatus('已取消关闭')
       return allowed
     },
     setupAll,

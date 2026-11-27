@@ -1,7 +1,7 @@
 [package]
 name = "markflow"
-version = "1.1.0"
-description = "MarkFlow 文档转换工作台"
+version = "1.2.0"
+description = "阅然文档工作台"
 authors = ["MarkFlow"]
 edition = "2021"
 
@@ -18,17 +18,21 @@ pathdiff = "0.2"
 atomic-write-file = "0.3.0"
 trash = "5.2.7"
 # 文档引擎
-anydoc = "0.2.3"
-calamine = "0.26"
+anydoc = "0.2.5"
+calamine = "0.38.0"
 pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
-docx-rs = "0.4"
+# crates.io 版尚未包含上游 ZIP 修复。
+docx-rs = { path = "vendor/docx-rs" }
 # 与 docx-rs 同版：本地图片尺寸识别与 JPEG/GIF/WebP→PNG，供 Word 嵌入
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 # Excel 内嵌图：读取 xl/media 与 drawing 关系
-zip = "2"
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 regex = "1"
 # 图片压缩并行：Word 含大量图时按核数分摊解码/重编码
 rayon = "1"
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-updater = "=2.14.1"
 
 [features]
 # 默认编译时使用本地前端产物
